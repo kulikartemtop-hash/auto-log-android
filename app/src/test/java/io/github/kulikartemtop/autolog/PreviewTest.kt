@@ -109,6 +109,27 @@ class PreviewTest {
         ui.runOnIdle { check(edited?.bill == oil) }
     }
 
+    @Test fun fuelEntryAndConsumptionFlow() {
+        val first = FuelFill(today - 8, 84320, 40_000, 240_000, true, DriveMode.CITY)
+        var saved: Car? = null
+        ui.setContent { AutoTheme {
+            Journal(listOf(paid.copy(fuel = listOf(first))), null) { cars, _ -> saved = cars.single() }
+        } }
+        ui.onNodeWithText("Топливо").performClick()
+        ui.onNodeWithText("Добавить заправку").performClick()
+        ui.onNodeWithText("Заправлено, л").performScrollTo().performTextInput("24,5")
+        ui.onNodeWithText("Общая стоимость, ₽").performScrollTo().performTextInput("1470")
+        ui.onNodeWithText("До полного бака").performScrollTo().performClick()
+        ui.onNodeWithText("Трасса").performScrollTo().performClick()
+        ui.onNodeWithText("Сохранить заправку").performScrollTo().performClick()
+        ui.runOnIdle {
+            check(saved?.fuel?.last() == FuelFill(today, 84620, 24_500, 147_000, true, DriveMode.HIGHWAY))
+        }
+        ui.onNodeWithText(387000L.rubles()).assertExists()
+        ui.onAllNodesWithText("8,2 л/100 км").assertCountEquals(2)
+        capture("fuel")
+    }
+
     @Test fun files() {
         val s = paid.statement(Period.ALL, LocalDate.now())
         val dir = File("build/previews").apply { mkdirs() }

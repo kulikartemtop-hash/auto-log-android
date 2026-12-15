@@ -37,9 +37,10 @@ data class Service(
 enum class Status { DUE, SOON, PLANNED, NONE }
 
 @Serializable
-data class Car(val name: String, val km: Int, val log: List<Service> = emptyList()) {
+data class Car(val name: String, val km: Int, val log: List<Service> = emptyList(),
+               val fuel: List<FuelFill> = emptyList()) {
     init {
-        require(name.isNotBlank() && km >= 0 && log.all { it.km <= km })
+        require(name.isNotBlank() && km >= 0 && log.all { it.km <= km } && fuel.all { it.km <= km })
     }
 
     fun add(entry: Service, completes: Int? = null): Car {
