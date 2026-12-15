@@ -22,14 +22,17 @@ import androidx.activity.compose.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.animation.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 class MainActivity : ComponentActivity() {
     private val updates by viewModels<Updates>()
+    private var lastSavedCars: List<Car>? = null
     override fun onResume() {
         super.onResume()
         updates.resume()
+        if (lastSavedCars != null && !BackupRestoreSession.inProgress.value) ReminderNotifications.refresh(this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,16 +40,46 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         val prefs = getSharedPreferences("journal", MODE_PRIVATE)
-        val saved = runCatching { Json.decodeFromString<List<Car>>(prefs.getString("cars", null) ?: "[]") }
+        fun persist(cars: List<Car>, selected: Int, freshReading: Boolean) {
+            val before = lastSavedCars
+            prefs.edit().putString("cars", Json.encodeToString(cars)).putInt("current", selected).apply()
+            lastSavedCars = cars
+            ReminderNotifications.refresh(this, oldCars = if (freshReading) before else null,
+                freshReading = freshReading)
+        }
         setContent {
             AutoTheme {
-                if (saved.isFailure) {
-                    Text("Не удалось прочитать журнал. Данные сохранены без изменений.",
+                val loaded by produceState<Result<Pair<List<Car>, Int>>?>(null) {
+                    BackupRestoreSession.inProgress.first { !it }
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            recoverGarageBackup(this@MainActivity, prefs)
+                            Json.decodeFromString<List<Car>>(prefs.getString("cars", null) ?: "[]") to prefs.getInt("current", 0)
+                        }
+                    }
+                    result.getOrNull()?.let { (cars, _) ->
+                        lastSavedCars = cars
+                        ReminderNotifications.refresh(this@MainActivity)
+                    }
+                    value = result
+                }
+                val saved = loaded
+                if (saved == null) {
+                    Box(Modifier.fillMaxSize().background(Night), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(28.dp))
+                    }
+                } else if (saved.isFailure) {
+                    Text("Не удалось открыть журнал. Перезапусти приложение. Не очищай его данные.",
                         Modifier.safeDrawingPadding().padding(24.dp), color = Paper)
                 } else {
-                    Journal(saved.getOrThrow(), updates, prefs.getInt("current", 0)) { cars, selected ->
-                        prefs.edit().putString("cars", Json.encodeToString(cars)).putInt("current", selected).apply()
-                    }
+                    val (cars, selected) = saved.getOrThrow()
+                    Journal(cars, updates, selected,
+                        afterRestore = { restored ->
+                            lastSavedCars = restored
+                            ReminderNotifications.refresh(this@MainActivity)
+                        },
+                        saveReading = { items, index -> persist(items, index, true) }
+                    ) { items, index -> persist(items, index, false) }
                 }
             }
         }
@@ -57,10 +90,18 @@ private val sections = listOf("Гараж" to R.drawable.i_garage, "План Т�
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List<Car>, Int) -> Unit) {
+fun Journal(
+    initial: List<Car>, updates: Updates?, current: Int = 0,
+    afterRestore: (List<Car>) -> Unit = {},
+    saveReading: ((List<Car>, Int) -> Unit)? = null,
+    save: (List<Car>, Int) -> Unit
+) {
     var cars by remember { mutableStateOf(initial) }
-    var selected by rememberSaveable { mutableIntStateOf(if (current in initial.indices) current else 0) }
+    // The selected car is persisted with the garage, including across a restore during rotation.
+    var selected by remember { mutableIntStateOf(if (current in initial.indices) current else 0) }
     var form by rememberSaveable { mutableStateOf("") }
+    var toolDialog by rememberSaveable { mutableStateOf("") }
+    var journalRevision by remember { mutableIntStateOf(0) }
     var completing by rememberSaveable { mutableStateOf<Int?>(null) }
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var insight by rememberSaveable { mutableStateOf("") }
@@ -120,13 +161,22 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
         } else {
             cars = cars.toMutableList().apply { set(selected, next) }
         }
-        save(cars, selected)
+        val freshReading = when (form) {
+            "km" -> next.odometer.lastOrNull()?.day == today.toEpochDay()
+            "service" -> next.log.lastOrNull()?.day == today.toEpochDay()
+            else -> false
+        }
+        (if (freshReading) saveReading ?: save else save)(cars, selected)
         if (stayOnInsight) close() else home()
         scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(message) }
     }
     LaunchedEffect(tab, selected, insight) { scroll.scrollToItem(0) }
-    BackHandler((tab != 0 || insight.isNotEmpty()) && form.isEmpty()) {
-        if (insight.isNotEmpty()) insight = "" else home()
+    BackHandler((tab != 0 || insight.isNotEmpty()) && form.isEmpty() && toolDialog.isEmpty()) {
+        when (insight) {
+            "book" -> insight = "tools"
+            "" -> home()
+            else -> insight = ""
+        }
     }
     val upcoming = remember(car, today) { car?.upcoming(today).orEmpty() }
     val history = remember(car, search) {
@@ -160,7 +210,7 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                        if (insight.isNotEmpty()) IconButton({ insight = "" }) {
+                        if (insight.isNotEmpty()) IconButton({ insight = if (insight == "book") "tools" else "" }) {
                             Glyph(R.drawable.i_back, "Назад", Gold)
                         } else {
                             Glyph(R.drawable.mark, color = Gold, size = 29)
@@ -169,14 +219,21 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                         Title("Автожурнал", 21, Modifier.weight(1f))
                         if (updates != null) UpdateButton(updates)
                         else IconButton({}) { Glyph(R.drawable.i_update, "Обновления", Muted) }
-                        if (car != null) IconButton({ form = "garage" }) {
+                        if (tab == 0 && insight.isEmpty()) IconButton({ insight = "tools" }) {
+                            Glyph(R.drawable.i_tools, "Инструменты гаража", Gold)
+                        } else if (car != null) IconButton({ form = "garage" }) {
                             Glyph(R.drawable.i_car, "Мои автомобили", Gold)
                         }
                     }
                 }
-                if (car == null) {
+                if (insight == "tools") item("insight-tools") {
+                    GarageToolsScreen(car, backup = { toolDialog = "backup" },
+                        reminders = { toolDialog = "reminders" }, serviceBook = { insight = "book" },
+                        vehicles = { form = "garage" })
+                }
+                if (car == null && insight != "tools") {
                     item { Welcome { form = "car" } }
-                } else {
+                } else if (car != null && insight != "tools") {
                     item {
                         Row(Modifier.fillMaxWidth().clip(Small).clickable { form = "garage" }
                             .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -185,7 +242,7 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                             Glyph(R.drawable.i_down, "Выбрать автомобиль", Gold, 19)
                         }
                         if (tab == 0 && insight.isEmpty()) {
-                            CarPicture(selected)
+                            key(journalRevision) { CarPicture(selected) }
                             Row(Modifier.fillMaxWidth().clip(Small).clickable { form = "km" }.padding(vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -214,6 +271,7 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                             save(cars, selected)
                         }, completeService = { index -> completing = index; form = "service" })
                     }
+                    if (insight == "book") item("insight-book-$selected") { ServiceBookScreen(car) }
                     if (insight.isEmpty()) {
                         if (tab == 0) item {
                             Action("Новая запись", R.drawable.i_plus) { form = "service" }
@@ -320,7 +378,24 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                 }
             }
         }
-        if (updates != null && form.isEmpty()) UpdateStatus(updates)
+        if (updates != null && form.isEmpty() && toolDialog.isEmpty()) UpdateStatus(updates)
+        when (toolDialog) {
+            "backup" -> BackupDialog(cars, selected, close = { toolDialog = "" }) { restored, index ->
+                cars = restored
+                selected = index.takeIf { it in restored.indices } ?: 0
+                journalRevision++
+                close()
+                toolDialog = ""
+                tab = 0
+                insight = "tools"
+                search = ""
+                anchor = null
+                fuelAnchor = null
+                afterRestore(restored)
+                scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar("Журнал восстановлен") }
+            }
+            "reminders" -> ReminderSettingsDialog { toolDialog = "" }
+        }
         if (form.isNotEmpty()) {
             key(form) {
                 ModalBottomSheet(onDismissRequest = { close() }, containerColor = Slate, contentColor = Paper,
@@ -345,7 +420,7 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                     } else if (form == "fuel" && car != null) {
                         FuelEditor(car, editingFuel, today, { close() }) { next, savedDay ->
                             cars = cars.toMutableList().apply { set(selected, next) }
-                            save(cars, selected)
+                            (if (savedDay == today.toEpochDay()) saveReading ?: save else save)(cars, selected)
                             tab = 4
                             fuelAnchor = fuelPeriod.anchorAfterFuelSave(fuelDay, savedDay, today)
                             close()

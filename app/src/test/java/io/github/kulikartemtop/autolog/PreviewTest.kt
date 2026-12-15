@@ -225,6 +225,15 @@ class PreviewTest {
         capture("compact")
     }
 
+    @Test fun garageToolsVisualReview() {
+        ui.setContent { AutoTheme { Journal(listOf(paid), null) { _, _ -> } } }
+        ui.onNodeWithContentDescription("Инструменты гаража").performClick()
+        ui.onNodeWithText("Резервная копия").assertIsDisplayed()
+        ui.onNodeWithText("Напоминания").assertIsDisplayed()
+        ui.onNodeWithText("Сервисная книжка").assertIsDisplayed()
+        capture("garage-tools")
+    }
+
     @Test fun welcome() {
         ui.setContent { AutoTheme { Journal(emptyList(), null) { _, _ -> } } }
         capture("welcome")
