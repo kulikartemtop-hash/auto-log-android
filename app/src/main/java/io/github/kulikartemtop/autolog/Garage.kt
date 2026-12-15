@@ -12,12 +12,14 @@ data class Service(
     val nextDay: Long? = null,
     val nextKm: Int? = null,
     val closed: Boolean = false,
-    val bill: Bill = Bill()
+    val bill: Bill = Bill(),
+    val nextEstimate: Long? = null
 ) {
     init {
         require(title.isNotBlank() && km >= 0)
         require(nextKm == null || nextKm > km)
         require(nextDay == null || nextDay > day)
+        require(nextEstimate == null || nextEstimate >= 0)
     }
 
     fun canBeCompletedAt(onDay: Long, odometer: Int): Boolean = !closed && (nextDay != null || nextKm != null) && onDay >= day && odometer >= km
@@ -37,10 +39,18 @@ data class Service(
 enum class Status { DUE, SOON, PLANNED, NONE }
 
 @Serializable
+data class OdometerReading(val day: Long, val km: Int) {
+    init { require(km >= 0) }
+}
+
+@Serializable
 data class Car(val name: String, val km: Int, val log: List<Service> = emptyList(),
-               val fuel: List<FuelFill> = emptyList()) {
+               val fuel: List<FuelFill> = emptyList(),
+               val plans: List<PlannedExpense> = emptyList(),
+               val odometer: List<OdometerReading> = emptyList()) {
     init {
-        require(name.isNotBlank() && km >= 0 && log.all { it.km <= km } && fuel.all { it.km <= km })
+        require(name.isNotBlank() && km >= 0 && log.all { it.km <= km } && fuel.all { it.km <= km } &&
+            odometer.all { it.km <= km })
     }
 
     fun add(entry: Service, completes: Int? = null): Car {
@@ -49,6 +59,12 @@ data class Car(val name: String, val km: Int, val log: List<Service> = emptyList
             if (i == completes) item.copy(closed = true) else item
         }
         return copy(km = maxOf(km, entry.km), log = history + entry)
+    }
+
+    fun recordOdometer(day: Long, distance: Int): Car {
+        require(validManualOdometer(day, distance))
+        val reading = OdometerReading(day, distance)
+        return copy(km = distance, odometer = if (reading in odometer) odometer else odometer + reading)
     }
 }
 

@@ -132,11 +132,15 @@ internal fun Car.validFuelOdometer(day: Long, km: Int, replacing: Int?): Boolean
     if (current?.day == day && current.km == km) return true
     return fuel.withIndex().all { (i, fill) ->
         i == replacing || odometerFits(day, km, fill.day, fill.km)
-    } && log.all { odometerFits(day, km, it.day, it.km) }
+    } && log.all { odometerFits(day, km, it.day, it.km) } &&
+        odometer.all { odometerFits(day, km, it.day, it.km) }
 }
 
 internal fun Car.validServiceOdometer(day: Long, km: Int) =
-    fuel.all { odometerFits(day, km, it.day, it.km) }
+    fuel.all { odometerFits(day, km, it.day, it.km) } && odometer.all { odometerFits(day, km, it.day, it.km) }
+
+internal fun Car.validManualOdometer(day: Long, km: Int) =
+    km >= this.km && validServiceOdometer(day, km) && log.all { odometerFits(day, km, it.day, it.km) }
 
 internal fun Car.putFuel(fill: FuelFill, replacing: Int? = null): Car {
     require(validFuelOdometer(fill.day, fill.km, replacing))

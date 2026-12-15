@@ -64,6 +64,7 @@ import androidx.compose.animation.AnimatedVisibility
     var plan by rememberSaveable { mutableStateOf(false) }
     var nextDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var nextKm by rememberSaveable { mutableStateOf("") }
+    var nextEstimate by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf(false) }
     val draft = rememberDraft()
@@ -71,6 +72,7 @@ import androidx.compose.animation.AnimatedVisibility
     val distance = km.trim().toIntOrNull()
     val targetKm = if (plan) nextKm.trim().toIntOrNull() else null
     val targetDay = if (plan) nextDay else null
+    val targetEstimate = if (plan) nextEstimate.kopecks() else null
     val last = remember(name, day, distance, car) {
         if (form == "service") car?.lastBill(name, day, distance) else null
     }
@@ -80,12 +82,14 @@ import androidx.compose.animation.AnimatedVisibility
         form == "service" && name.isBlank() -> "Укажи, что сделали"
         distance == null || distance < 0 -> "Укажи пробег целым числом от нуля"
         form == "km" && distance < requireNotNull(car).km -> "Пробег меньше текущего"
+        form == "km" && car?.validManualOdometer(day, distance) == false -> "Пробег противоречит более поздней записи"
         day > today.toEpochDay() -> "Дата работы не может быть в будущем"
-        form == "service" && car?.validServiceOdometer(day, distance) == false -> "Пробег не совпадает с датами заправок"
+        form == "service" && car?.validServiceOdometer(day, distance) == false -> "Пробег противоречит заправке или сохранённому показанию"
         completing != null && previous?.canBeCompletedAt(day, distance) != true -> "Напоминание уже закрыто или дата и пробег раньше исходной работы"
         targetDay != null && targetDay <= day -> "Следующая дата должна быть позже даты работы"
         plan && nextKm.isNotBlank() && (targetKm == null || targetKm <= distance) -> "Показание одометра должно быть больше пробега при обслуживании"
         plan && targetDay == null && targetKm == null -> "Выбери дату или укажи пробег для напоминания"
+        plan && nextEstimate.isNotBlank() && targetEstimate == null -> "Проверь сумму оценки в рублях"
         else -> null
     }
     Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
@@ -122,6 +126,7 @@ import androidx.compose.animation.AnimatedVisibility
             DayField("Дата работы", day, day) { if (it != null) day = it }
         }
         Input("Пробег, км", km, R.drawable.i_speed, numeric = true) { km = it }
+        if (form == "km") Detail("Показание сохранится за ${day.date()} и поможет посчитать цену километра.")
         if (form == "service") {
             Row(Modifier.fillMaxWidth().clip(Small).background(Gold.copy(.08f)).clickable { showBill = !showBill }
                 .padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -154,6 +159,10 @@ import androidx.compose.animation.AnimatedVisibility
                     DayField("Следующая дата", nextDay, maxOf(day + 1, today.toEpochDay()), true) { nextDay = it }
                     Input("На пробеге, км", nextKm, R.drawable.i_speed, numeric = true) { nextKm = it }
                     Detail("Если указать оба значения, напоминание сработает по первому из них.")
+                    OutlinedTextField(nextEstimate, { nextEstimate = it }, Modifier.fillMaxWidth(), shape = Small,
+                        label = { Text("Оценка следующего ТО, ₽") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        supportingText = { Text("Необязательно. Это бюджет, а не фактический расход.") })
                 }
             }
         }
@@ -161,9 +170,10 @@ import androidx.compose.animation.AnimatedVisibility
         Action(if (form == "car") "Добавить в гараж" else "Сохранить", R.drawable.i_check) {
             submitted = true
             if (error == null && distance != null) save(when (form) {
-                "car" -> Car(name.trim(), distance)
-                "km" -> requireNotNull(car).copy(km = distance)
-                else -> requireNotNull(car).add(Service(name.trim(), day, distance, note.trim(), targetDay, targetKm, bill = draft.bill()), completing)
+                "car" -> Car(name.trim(), distance).recordOdometer(day, distance)
+                "km" -> requireNotNull(car).recordOdometer(day, distance)
+                else -> requireNotNull(car).add(Service(name.trim(), day, distance, note.trim(), targetDay, targetKm,
+                    bill = draft.bill(), nextEstimate = targetEstimate), completing)
             })
         }
     }
