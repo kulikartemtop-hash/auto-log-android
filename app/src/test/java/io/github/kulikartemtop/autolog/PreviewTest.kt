@@ -63,7 +63,16 @@ class PreviewTest {
         ui.onNodeWithText("Гараж").performClick()
         ui.onNodeWithText("Новая запись").performClick()
         ui.onNodeWithText("Дата работы").assertExists()
+        ui.onNodeWithText("Масло").performClick()
+        ui.onNodeWithText("Напомнить о ТО").performClick()
+        ui.onNodeWithText("На пробеге, км").performScrollTo()
+        ui.onAllNodes(hasSetTextAction())[3].performTextInput("94620")
+        ui.onNodeWithText("Сохранить").performScrollTo()
         capture("form")
+        ui.onNodeWithText("Сохранить").performClick()
+        ui.onNodeWithText("План ТО").performClick()
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(5)
+        ui.onNodeWithText(94620.distance()).assertExists()
     }
 
     @Test @Config(qualifiers = "ru-rRU-w320dp-h640dp-xhdpi")
@@ -78,5 +87,9 @@ class PreviewTest {
         capture("welcome")
         ui.onNodeWithText("Добавить автомобиль").performClick()
         ui.onNodeWithText("Добавить в гараж").assertExists()
+        ui.onAllNodes(hasSetTextAction())[0].performTextInput("Volvo S60")
+        ui.onAllNodes(hasSetTextAction())[1].performTextInput("51000")
+        ui.onNodeWithText("Добавить в гараж").performClick()
+        ui.onNodeWithText(51000.distance()).assertExists()
     }
 }

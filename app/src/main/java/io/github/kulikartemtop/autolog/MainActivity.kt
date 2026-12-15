@@ -135,7 +135,7 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                         Glyph(R.drawable.mark, color = Gold, size = 29)
                         Spacer(Modifier.width(9.dp))
                         Title("Автожурнал", 21, Modifier.weight(1f))
-                        if (updates != null) UpdateStatus(updates, form.isEmpty())
+                        if (updates != null) UpdateButton(updates)
                         else IconButton({}) { Glyph(R.drawable.i_update, "Обновления", Muted) }
                         if (car != null) IconButton({ form = "garage" }) {
                             Glyph(R.drawable.i_car, "Мои автомобили", Gold)
@@ -176,7 +176,8 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                     if (tab == 0) item { Action("Новая запись", R.drawable.i_plus) { form = "service" } }
                     if (tab != 2) {
                         item {
-                            Section(if (tab == 0) "Ближайшее ТО" else "План обслуживания", tab == 0 && upcoming.isNotEmpty()) { tab = 1 }
+                            if (tab == 0) Section("Ближайшее ТО", upcoming.isNotEmpty()) { tab = 1 }
+                            else AddSection("План ТО") { form = "service" }
                         }
                         if (upcoming.isEmpty()) item {
                             Hint(R.drawable.i_bell, "Нет напоминаний", "В новой записи укажи дату или пробег следующего обслуживания.")
@@ -186,7 +187,10 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                         }
                     }
                     if (tab != 1) {
-                        item { Section(if (tab == 0) "Последние работы" else "Журнал работ", tab == 0 && history.isNotEmpty()) { tab = 2 } }
+                        item {
+                            if (tab == 0) Section("Последние работы", history.isNotEmpty()) { tab = 2 }
+                            else AddSection("Журнал работ") { form = "service" }
+                        }
                         if (tab == 2 && car.log.isNotEmpty()) item {
                             OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), shape = Small,
                                 placeholder = { Text("Поиск по работам и заметкам") }, singleLine = true,
@@ -199,10 +203,10 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                         }
                         items(if (tab == 0) history.take(2) else history) { service -> History(service) }
                     }
-                    if (tab != 0) item { Action("Новая запись", R.drawable.i_plus) { form = "service" } }
                 }
             }
         }
+        if (updates != null && form.isEmpty()) UpdateStatus(updates)
         if (form.isNotEmpty()) {
             key(form) {
                 ModalBottomSheet(onDismissRequest = { close() }, containerColor = Slate, contentColor = Paper,

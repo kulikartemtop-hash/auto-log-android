@@ -191,16 +191,21 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
 }
 
 @Composable
-fun UpdateStatus(u: Updates, allowDialog: Boolean) {
-    val context = LocalContext.current
-    val progress = if (u.stage == Stage.LOAD) " · " + u.percent + "%" else ""
+fun UpdateButton(u: Updates) {
+    val progress = if (u.stage == Stage.LOAD) u.percent.toString() + "%" else ""
     IconButton(onClick = { u.visible = true }) {
         BadgedBox(badge = {
-            if (u.stage == Stage.LOAD) Badge(containerColor = Gold, contentColor = Night) { Text(progress.drop(3)) }
+            if (u.stage == Stage.LOAD) Badge(containerColor = Gold, contentColor = Night) { Text(progress) }
             else if (u.stage in listOf(Stage.FOUND, Stage.READY, Stage.SUCCESS)) Badge(containerColor = Gold)
         }) { Glyph(R.drawable.i_update, "Обновления. " + u.message + progress, Muted) }
     }
-    if (u.visible && allowDialog) AlertDialog(
+}
+ 
+@Composable
+fun UpdateStatus(u: Updates) {
+    val context = LocalContext.current
+    val progress = if (u.stage == Stage.LOAD) " · " + u.percent + "%" else ""
+    if (u.visible) AlertDialog(
         containerColor = Slate, shape = Corners, icon = { Tile(R.drawable.i_update) },
         onDismissRequest = { u.visible = false },
         title = { Title("Обновление") },

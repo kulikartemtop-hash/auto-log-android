@@ -120,3 +120,14 @@ import java.time.LocalDate
             modifier = Modifier.weight(1.15f), lineHeight = 19.sp)
     }
 }
+
+@Composable fun AddSection(title: String, add: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Title(title, 21, Modifier.weight(1f))
+        Button(add, shape = Small, contentPadding = PaddingValues(horizontal = 13.dp, vertical = 10.dp)) {
+            Glyph(R.drawable.i_plus, size = 18)
+            Spacer(Modifier.width(5.dp))
+            Text("Новая запись")
+        }
+    }
+}

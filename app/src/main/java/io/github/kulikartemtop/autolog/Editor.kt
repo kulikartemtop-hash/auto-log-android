@@ -95,9 +95,17 @@ import androidx.compose.animation.AnimatedVisibility
         else Detail(requireNotNull(car).name + "  ·  " + car.km.distance(), Gold)
         if (form == "service") {
             Input("Что сделали", name, symbol(name)) { name = it }
-            if (previous == null) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Замена масла", "Замена фильтра", "Шиномонтаж", "Диагностика").forEach { task ->
-                    SuggestionChip(onClick = { name = task }, label = { Text(task) }, shape = CircleShape)
+            if (previous == null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf("Масло" to "Замена масла", "Фильтр" to "Замена фильтра",
+                    "Шины" to "Шиномонтаж", "Осмотр" to "Осмотр автомобиля").forEach { (label, task) ->
+                    val active = task == name
+                    Column(Modifier.weight(1f).clip(Small).background(if (active) Gold.copy(.14f) else Line)
+                        .clickable { name = task }.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Glyph(if (label == "Осмотр") R.drawable.i_search else symbol(task), color = Gold, size = 20)
+                        Text(label, fontSize = 12.sp, lineHeight = 16.sp, color = if (active) Gold else Paper,
+                            textAlign = TextAlign.Center)
+                    }
                 }
             }
             DayField("Дата работы", day, day) { if (it != null) day = it }
