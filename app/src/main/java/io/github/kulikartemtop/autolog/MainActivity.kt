@@ -1,6 +1,7 @@
 package io.github.kulikartemtop.autolog
 
 import android.os.Bundle
+import androidx.activity.viewModels
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -28,14 +29,21 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Locale
 
-private val ink = Color(0xFF112C39)
-private val mint = Color(0xFF87EBBF)
-private val teal = Color(0xFF006852)
+val ink = Color(0xFF112C39)
+val mint = Color(0xFF87EBBF)
+val teal = Color(0xFF006852)
 private val dateFormat = DateTimeFormatter.ofPattern("dd.MM.uuuu").withResolverStyle(ResolverStyle.STRICT)
 private fun Long.date() = LocalDate.ofEpochDay(this).format(dateFormat)
 private fun Int.distance() = "%,d км".format(Locale.forLanguageTag("ru-RU"), this)
 
 class MainActivity : ComponentActivity() {
+    private val updates by viewModels<Updates>()
+
+    override fun onResume() {
+        super.onResume()
+        updates.resume()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -48,7 +56,7 @@ class MainActivity : ComponentActivity() {
                     Text("Не удалось прочитать журнал. Данные сохранены без изменений.",
                         Modifier.safeDrawingPadding().padding(24.dp))
                 } else {
-                    Journal(saved.getOrThrow()) { cars ->
+                    Journal(saved.getOrThrow(), updates) { cars ->
                         prefs.edit().putString("cars", Json.encodeToString(cars)).apply()
                     }
                 }
@@ -58,7 +66,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun Journal(initial: List<Car>, save: (List<Car>) -> Unit) {
+private fun Journal(initial: List<Car>, updates: Updates, save: (List<Car>) -> Unit) {
     var cars by remember { mutableStateOf(initial) }
     var selected by rememberSaveable { mutableIntStateOf(0) }
     var form by rememberSaveable { mutableStateOf("") }
@@ -93,6 +101,7 @@ private fun Journal(initial: List<Car>, save: (List<Car>) -> Unit) {
                     if (car != null) TextButton(onClick = { form = "car" }) { Text("+ Авто") }
                 }
             }
+            item { UpdateStatus(updates) }
             if (car == null) {
                 item {
                     Surface(color = ink, shape = RoundedCornerShape(24.dp)) {
@@ -178,7 +187,7 @@ private fun Journal(initial: List<Car>, save: (List<Car>) -> Unit) {
 
 @Composable
 private fun Field(label: String, value: String, numeric: Boolean = false, change: (String) -> Unit) {
-    OutlinedTextField(value, change, label = { Text(label) }, modifier = Modifier.fillMaxWidth(),
+    OutlinedTextField(value, change, shape = RoundedCornerShape(16.dp), label = { Text(label) }, modifier = Modifier.fillMaxWidth(),
         singleLine = true, keyboardOptions = KeyboardOptions(
             keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text
         ))
@@ -211,7 +220,7 @@ private fun Editor(form: String, car: Car?, completing: Int?, today: LocalDate,
         nextKm.isNotBlank() && (targetKm == null || targetKm <= distance) -> "Следующий пробег должен быть больше пробега при обслуживании"
         else -> null
     }
-    AlertDialog(
+    JournalDialog(
         onDismissRequest = close,
         title = { Text(when (form) {
             "car" -> "Новое авто"
