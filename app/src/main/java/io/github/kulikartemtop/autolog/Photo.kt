@@ -35,44 +35,56 @@ private fun Context.storePhoto(index: Int, uri: Uri) {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
     require(bounds.outWidth > 0 && bounds.outHeight > 0)
-    val opts = BitmapFactory.Options()
-    while (maxOf(bounds.outWidth, bounds.outHeight) / opts.inSampleSize > 2048) opts.inSampleSize *= 2
+    val opts = BitmapFactory.Options().apply {
+        inSampleSize = coverSampleSize(bounds.outWidth, bounds.outHeight)
+    }
     val original = contentResolver.openInputStream(uri)!!.use { requireNotNull(BitmapFactory.decodeStream(it, null, opts)) }
-    val exif = contentResolver.openInputStream(uri)!!.use { ExifInterface(it) }
-    val transform = Matrix().apply {
-        if (exif.isFlipped) postScale(-1f, 1f)
-        postRotate(exif.rotationDegrees.toFloat())
-    }
-    val bitmap = Bitmap.createBitmap(original, 0, 0, original.width, original.height, transform, true)
-    val target = AtomicFile(photo(index))
-    val stream = target.startWrite()
     try {
-        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, stream))
-        target.finishWrite(stream)
-    } catch (e: Exception) {
-        target.failWrite(stream)
-        throw e
-    }
+        val exif = runCatching { contentResolver.openInputStream(uri)?.use { ExifInterface(it) } }.getOrNull()
+        val transform = Matrix().apply {
+            if (exif?.isFlipped == true) postScale(-1f, 1f)
+            postRotate(exif?.rotationDegrees?.toFloat() ?: 0f)
+        }
+        val bitmap = Bitmap.createBitmap(original, 0, 0, original.width, original.height, transform, true)
+        try {
+            val target = AtomicFile(photo(index))
+            val stream = target.startWrite()
+            try {
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 92, stream))
+                target.finishWrite(stream)
+            } catch (e: Exception) {
+                target.failWrite(stream)
+                throw e
+            }
+        } finally {
+            if (bitmap !== original) bitmap.recycle()
+        }
+    } finally { original.recycle() }
 }
 
 @Composable fun CarPicture(index: Int) {
     val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
+    var pickerIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val cover by produceState<ImageBitmap?>(null, index, revision) {
+    val cover by key(index) { produceState<ImageBitmap?>(null, revision) {
         value = withContext(Dispatchers.IO) {
             val file = context.photo(index)
             if (file.exists()) BitmapFactory.decodeFile(file.path)?.asImageBitmap() else null
         }
-    }
+    } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) scope.launch {
+        val selectedIndex = pickerIndex
+        pickerIndex = null
+        if (uri != null && selectedIndex != null) scope.launch {
             busy = true
             try {
-                withContext(Dispatchers.IO) { context.storePhoto(index, uri) }
+                withContext(Dispatchers.IO) { context.storePhoto(selectedIndex, uri) }
                 revision++
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Toast.makeText(context, "Не удалось открыть фото", Toast.LENGTH_SHORT).show()
             } finally { busy = false }
@@ -91,6 +103,7 @@ private fun Context.storePhoto(index: Int, uri: Uri) {
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, shape = Small, containerColor = Slate) {
                 DropdownMenuItem(text = { Text("Выбрать фото") }, onClick = {
                     menu = false
+                    pickerIndex = index
                     picker.launch("image/*")
                 })
                 if (cover != null) DropdownMenuItem(text = { Text("Вернуть обложку") }, onClick = {
