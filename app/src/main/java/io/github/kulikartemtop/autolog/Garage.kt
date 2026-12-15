@@ -1,0 +1,49 @@
+package io.github.kulikartemtop.autolog
+
+import kotlinx.serialization.Serializable
+import java.time.LocalDate
+
+@Serializable
+data class Service(
+    val title: String,
+    val day: Long,
+    val km: Int,
+    val note: String = "",
+    val nextDay: Long? = null,
+    val nextKm: Int? = null,
+    val closed: Boolean = false
+) {
+    init {
+        require(title.isNotBlank() && km >= 0)
+        require(nextKm == null || nextKm > km)
+        require(nextDay == null || nextDay > day)
+    }
+
+    fun status(today: LocalDate, odometer: Int): Status {
+        if (closed || nextDay == null && nextKm == null) return Status.NONE
+        val days = nextDay?.minus(today.toEpochDay()) ?: Long.MAX_VALUE
+        val distance = nextKm?.minus(odometer) ?: Int.MAX_VALUE
+        return when {
+            days <= 0 || distance <= 0 -> Status.DUE
+            days <= 7 || distance <= 500 -> Status.SOON
+            else -> Status.PLANNED
+        }
+    }
+}
+
+enum class Status { DUE, SOON, PLANNED, NONE }
+
+@Serializable
+data class Car(val name: String, val km: Int, val log: List<Service> = emptyList()) {
+    init {
+        require(name.isNotBlank() && km >= 0 && log.all { it.km <= km })
+    }
+
+    fun add(entry: Service, completes: Int? = null): Car {
+        require(completes == null || completes in log.indices)
+        val history = log.mapIndexed { i, item ->
+            if (i == completes) item.copy(closed = true) else item
+        }
+        return copy(km = maxOf(km, entry.km), log = history + entry)
+    }
+}
