@@ -47,3 +47,9 @@ data class Car(val name: String, val km: Int, val log: List<Service> = emptyList
         return copy(km = maxOf(km, entry.km), log = history + entry)
     }
 }
+
+fun Car.upcoming(today: LocalDate): List<Int> = log.indices
+    .filter { log[it].status(today, km) != Status.NONE }
+    .sortedWith(compareBy<Int> { log[it].status(today, km) }
+        .thenBy { log[it].nextDay ?: Long.MAX_VALUE }
+        .thenBy { log[it].nextKm ?: Int.MAX_VALUE })

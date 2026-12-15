@@ -1,44 +1,32 @@
 package io.github.kulikartemtop.autolog
 
-import android.os.Bundle
-import androidx.activity.viewModels
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import java.time.LocalDate
+import android.os.Bundle
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.animation.*
+import kotlinx.coroutines.*
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.time.format.ResolverStyle
-import java.util.Locale
-
-val ink = Color(0xFF112C39)
-val mint = Color(0xFF87EBBF)
-val teal = Color(0xFF006852)
-private val dateFormat = DateTimeFormatter.ofPattern("dd.MM.uuuu").withResolverStyle(ResolverStyle.STRICT)
-private fun Long.date() = LocalDate.ofEpochDay(this).format(dateFormat)
-private fun Int.distance() = "%,d км".format(Locale.forLanguageTag("ru-RU"), this)
 
 class MainActivity : ComponentActivity() {
     private val updates by viewModels<Updates>()
-
     override fun onResume() {
         super.onResume()
         updates.resume()
@@ -46,18 +34,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         val prefs = getSharedPreferences("journal", MODE_PRIVATE)
         val saved = runCatching { Json.decodeFromString<List<Car>>(prefs.getString("cars", null) ?: "[]") }
         setContent {
-            MaterialTheme(colorScheme = lightColorScheme(primary = teal, onSurface = ink,
-                surface = Color.White, background = Color(0xFFF2F6F5), onBackground = ink)) {
+            AutoTheme {
                 if (saved.isFailure) {
                     Text("Не удалось прочитать журнал. Данные сохранены без изменений.",
-                        Modifier.safeDrawingPadding().padding(24.dp))
+                        Modifier.safeDrawingPadding().padding(24.dp), color = Paper)
                 } else {
-                    Journal(saved.getOrThrow(), updates) { cars ->
-                        prefs.edit().putString("cars", Json.encodeToString(cars)).apply()
+                    Journal(saved.getOrThrow(), updates, prefs.getInt("current", 0)) { cars, selected ->
+                        prefs.edit().putString("cars", Json.encodeToString(cars)).putInt("current", selected).apply()
                     }
                 }
             }
@@ -65,13 +53,20 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private val sections = listOf("Гараж" to R.drawable.i_garage, "План ТО" to R.drawable.i_plan, "Журнал" to R.drawable.i_journal)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Journal(initial: List<Car>, updates: Updates, save: (List<Car>) -> Unit) {
+fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List<Car>, Int) -> Unit) {
     var cars by remember { mutableStateOf(initial) }
-    var selected by rememberSaveable { mutableIntStateOf(0) }
+    var selected by rememberSaveable { mutableIntStateOf(if (current in initial.indices) current else 0) }
     var form by rememberSaveable { mutableStateOf("") }
     var completing by rememberSaveable { mutableStateOf<Int?>(null) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var search by rememberSaveable(selected) { mutableStateOf("") }
     var today by remember { mutableStateOf(LocalDate.now()) }
+    val snack = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) {
         while (true) {
             today = LocalDate.now()
@@ -79,184 +74,159 @@ private fun Journal(initial: List<Car>, updates: Updates, save: (List<Car>) -> U
         }
     }
     val car = cars.getOrNull(selected)
+    val scroll = rememberLazyListState()
     fun close() { form = ""; completing = null }
+    fun home() {
+        tab = 0
+        search = ""
+        close()
+        scope.launch { scroll.scrollToItem(0) }
+    }
     fun update(next: Car) {
+        val message = when (form) {
+            "car" -> "Автомобиль добавлен"
+            "km" -> "Пробег обновлён"
+            else -> "Запись сохранена"
+        }
         if (form == "car") {
             cars = cars + next
             selected = cars.lastIndex
         } else {
             cars = cars.toMutableList().apply { set(selected, next) }
         }
-        save(cars)
-        close()
+        save(cars, selected)
+        home()
+        scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(message) }
     }
-    Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-        val scroll = androidx.compose.foundation.lazy.rememberLazyListState()
-        LaunchedEffect(selected) { scroll.scrollToItem(0) }
-        LazyColumn(Modifier.safeDrawingPadding(), state = scroll, contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Автожурнал", Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Bold)
-                    if (car != null) TextButton(onClick = { form = "car" }) { Text("+ Авто") }
+    LaunchedEffect(tab, selected) { scroll.scrollToItem(0) }
+    BackHandler(tab != 0 && form.isEmpty()) { home() }
+    val upcoming = remember(car, today) { car?.upcoming(today).orEmpty() }
+    val history = remember(car, search) {
+        car?.log.orEmpty().asReversed().filter {
+            it.title.contains(search.trim(), true) || it.note.contains(search.trim(), true)
+        }.sortedByDescending { it.day }
+    }
+    Box(Modifier.fillMaxSize().background(Night).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
+        Scaffold(modifier = Modifier.widthIn(max = 620.dp).fillMaxSize(), containerColor = Night,
+            snackbarHost = { SnackbarHost(snack) },
+            bottomBar = {
+                if (car != null) {
+                    Column {
+                        HorizontalDivider(color = Line)
+                        NavigationBar(containerColor = Color(0xFF131417), windowInsets = WindowInsets(0)) {
+                            sections.forEachIndexed { index, item ->
+                                NavigationBarItem(selected = tab == index,
+                                    onClick = { tab = index; scope.launch { scroll.scrollToItem(0) } },
+                                    icon = { Glyph(item.second, size = 23) },
+                                    label = { Text(item.first, fontSize = 12.sp, fontWeight = FontWeight.Medium) },
+                                    colors = NavigationBarItemDefaults.colors(selectedIconColor = Gold,
+                                        selectedTextColor = Gold, indicatorColor = Gold.copy(alpha = .11f),
+                                        unselectedTextColor = Muted, unselectedIconColor = Muted))
+                            }
+                        }
+                    }
+                }
+            }) { inset ->
+            LazyColumn(Modifier.fillMaxSize().padding(inset), state = scroll,
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Glyph(R.drawable.mark, color = Gold, size = 29)
+                        Spacer(Modifier.width(9.dp))
+                        Title("Автожурнал", 21, Modifier.weight(1f))
+                        if (updates != null) UpdateStatus(updates, form.isEmpty())
+                        else IconButton({}) { Glyph(R.drawable.i_update, "Обновления", Muted) }
+                        if (car != null) IconButton({ form = "garage" }) {
+                            Glyph(R.drawable.i_car, "Мои автомобили", Gold)
+                        }
+                    }
+                }
+                if (car == null) {
+                    item { Welcome { form = "car" } }
+                } else {
+                    item {
+                        Row(Modifier.fillMaxWidth().clip(Small).clickable { form = "garage" }
+                            .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Title(car.name, if (tab == 0) 27 else 19, Modifier.weight(1f, fill = false))
+                            Spacer(Modifier.width(8.dp))
+                            Glyph(R.drawable.i_down, "Выбрать автомобиль", Gold, 19)
+                        }
+                        if (tab == 0) {
+                            CarPicture(selected)
+                            Row(Modifier.fillMaxWidth().clip(Small).clickable { form = "km" }.padding(vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Glyph(R.drawable.i_speed, color = Muted, size = 17)
+                                        Spacer(Modifier.width(6.dp))
+                                        Detail("Пробег")
+                                    }
+                                    Title(car.km.distance(), if (car.km >= 1000000) 24 else 30)
+                                }
+                                OutlinedButton({ form = "km" }, border = BorderStroke(1.dp, Line), shape = Small,
+                                    contentPadding = PaddingValues(12.dp)) {
+                                    Glyph(R.drawable.i_edit, size = 16)
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("Изменить")
+                                }
+                            }
+                        }
+                    }
+                    if (tab == 0) item { Action("Новая запись", R.drawable.i_plus) { form = "service" } }
+                    if (tab != 2) {
+                        item {
+                            Section(if (tab == 0) "Ближайшее ТО" else "План обслуживания", tab == 0 && upcoming.isNotEmpty()) { tab = 1 }
+                        }
+                        if (upcoming.isEmpty()) item {
+                            Hint(R.drawable.i_bell, "Нет напоминаний", "В новой записи укажи дату или пробег следующего обслуживания.")
+                        }
+                        items(if (tab == 0) upcoming.take(1) else upcoming) { index ->
+                            Reminder(car.log[index], today, car.km) { completing = index; form = "service" }
+                        }
+                    }
+                    if (tab != 1) {
+                        item { Section(if (tab == 0) "Последние работы" else "Журнал работ", tab == 0 && history.isNotEmpty()) { tab = 2 } }
+                        if (tab == 2 && car.log.isNotEmpty()) item {
+                            OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), shape = Small,
+                                placeholder = { Text("Поиск по работам и заметкам") }, singleLine = true,
+                                leadingIcon = { Glyph(R.drawable.i_search) },
+                                trailingIcon = { if (search.isNotEmpty()) IconButton({ search = "" }) { Glyph(R.drawable.i_close, "Очистить") } })
+                        }
+                        if (history.isEmpty()) item {
+                            if (search.isNotBlank()) Hint(R.drawable.i_search, "Ничего не найдено", "Попробуй другое название работы.")
+                            else Hint(R.drawable.i_journal, "Пока нет записей", "Начни с последней замены масла или ремонта.")
+                        }
+                        items(if (tab == 0) history.take(2) else history) { service -> History(service) }
+                    }
+                    if (tab != 0) item { Action("Новая запись", R.drawable.i_plus) { form = "service" } }
                 }
             }
-            item { UpdateStatus(updates) }
-            if (car == null) {
-                item {
-                    Surface(color = ink, shape = RoundedCornerShape(24.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Text("Мой гараж", color = mint, fontSize = 26.sp)
-                            Text("Добавь автомобиль, чтобы записывать работы и видеть, когда пора на следующее ТО.",
-                                color = Color.White)
-                            Button(onClick = { form = "car" }, colors = ButtonDefaults.buttonColors(mint, ink)) {
-                                Text("Добавить автомобиль")
+        }
+        if (form.isNotEmpty()) {
+            key(form) {
+                ModalBottomSheet(onDismissRequest = { close() }, containerColor = Slate, contentColor = Paper,
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    dragHandle = { BottomSheetDefaults.DragHandle(color = Muted.copy(alpha = .45f)) }) {
+                    if (form == "garage") {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp)
+                            .padding(bottom = 26.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Title("Мои автомобили", 24)
+                            cars.forEachIndexed { i, vehicle ->
+                                Row(Modifier.fillMaxWidth().clip(Small).background(if (i == selected) Gold.copy(.09f) else Night)
+                                    .clickable { selected = i; save(cars, i); home() }.padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    Glyph(R.drawable.i_car, color = Gold)
+                                    Column(Modifier.weight(1f)) { Title(vehicle.name, 16); Detail(vehicle.km.distance()) }
+                                    if (i == selected) Glyph(R.drawable.i_check, "Выбрано", Gold)
+                                }
                             }
+                            Action("Добавить автомобиль", R.drawable.i_plus) { form = "car" }
                         }
-                    }
-                }
-            } else {
-                if (cars.size > 1) item {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        cars.forEachIndexed { index, vehicle ->
-                            FilterChip(selected == index, onClick = { selected = index }, label = { Text(vehicle.name) })
-                        }
-                    }
-                }
-                item {
-                    Surface(color = ink, shape = RoundedCornerShape(24.dp)) {
-                        Column(Modifier.fillMaxWidth().padding(22.dp)) {
-                            Text(car.name, color = mint, fontSize = 18.sp)
-                            Text(car.km.distance(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 34.sp,
-                                modifier = Modifier.padding(vertical = 10.dp))
-                            Button(onClick = { form = "km" }, colors = ButtonDefaults.buttonColors(mint, ink)) {
-                                Text("Обновить пробег")
-                            }
-                        }
-                    }
-                }
-                item {
-                    Button(onClick = { form = "service" }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                        Text("+ Записать обслуживание")
-                    }
-                }
-                val upcoming = car.log.indices.filter { car.log[it].status(today, car.km) != Status.NONE }
-                    .sortedBy { car.log[it].status(today, car.km) }
-                item { Heading("Напоминания") }
-                if (upcoming.isEmpty()) item { Text("При записи работы укажи дату или пробег следующего ТО.") }
-                items(upcoming) { index ->
-                    val entry = car.log[index]
-                    val (label, color) = when (entry.status(today, car.km)) {
-                        Status.DUE -> "Пора обслужить" to Color(0xFFAC3527)
-                        Status.SOON -> "Скоро" to Color(0xFF925100)
-                        else -> "В плане" to teal
-                    }
-                    Panel {
-                        Text(label, color = color, fontWeight = FontWeight.Bold)
-                        Text(entry.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                        Text(listOfNotNull(entry.nextDay?.date(), entry.nextKm?.distance()).joinToString(" или "))
-                        TextButton(onClick = { completing = index; form = "service" }) { Text("Отметить выполнение") }
-                    }
-                }
-                item { Heading("История работ") }
-                if (car.log.isEmpty()) item { Text("Здесь появятся записи по этому автомобилю.") }
-                items(car.log.asReversed().sortedByDescending { it.day }) { entry ->
-                    Panel {
-                        Text(entry.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text(entry.day.date() + "  ·  " + entry.km.distance(), color = teal)
-                        if (entry.note.isNotBlank()) Text(entry.note)
-                    }
+                    } else Editor(form, car, completing, today, { close() }, { update(it) })
                 }
             }
         }
     }
-    if (form.isNotEmpty()) {
-        Editor(form, car, completing, today, { close() }, { update(it) })
-    }
-}
-
-@Composable private fun Heading(title: String) {
-    Text(title, Modifier.padding(top = 8.dp), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-}
-
-@Composable private fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(18.dp), color = Color.White) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = content)
-    }
-}
-
-@Composable
-private fun Field(label: String, value: String, numeric: Boolean = false, change: (String) -> Unit) {
-    OutlinedTextField(value, change, shape = RoundedCornerShape(16.dp), label = { Text(label) }, modifier = Modifier.fillMaxWidth(),
-        singleLine = true, keyboardOptions = KeyboardOptions(
-            keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text
-        ))
-}
-
-private fun String.parseDay() = runCatching { LocalDate.parse(trim(), dateFormat).toEpochDay() }.getOrNull()
-private fun String.parseKm() = trim().toIntOrNull()?.takeIf { it >= 0 }
-
-@Composable
-private fun Editor(form: String, car: Car?, completing: Int?, today: LocalDate,
-                   close: () -> Unit, save: (Car) -> Unit) {
-    val previous = completing?.let { car?.log?.getOrNull(it) }
-    var name by rememberSaveable { mutableStateOf(previous?.title.orEmpty()) }
-    var km by rememberSaveable { mutableStateOf(if (form == "car") "" else car?.km?.toString().orEmpty()) }
-    var date by rememberSaveable { mutableStateOf(today.format(dateFormat)) }
-    var nextDate by rememberSaveable { mutableStateOf("") }
-    var nextKm by rememberSaveable { mutableStateOf("") }
-    var note by rememberSaveable { mutableStateOf("") }
-    val distance = km.parseKm()
-    val day = date.parseDay()
-    val targetDay = nextDate.parseDay()
-    val targetKm = nextKm.parseKm()
-    val error = when {
-        form != "km" && name.isBlank() -> "Введи название"
-        distance == null -> "Укажи пробег целым числом"
-        form == "km" && distance < requireNotNull(car).km -> "Пробег меньше текущего"
-        day == null || day > today.toEpochDay() -> "Введи дату работы не позднее сегодняшней"
-        previous != null && (previous.km > distance || previous.day > day) -> "Проверь дату и пробег предыдущей работы"
-        nextDate.isNotBlank() && (targetDay == null || targetDay <= day) -> "Следующая дата должна быть позже даты работы"
-        nextKm.isNotBlank() && (targetKm == null || targetKm <= distance) -> "Следующий пробег должен быть больше пробега при обслуживании"
-        else -> null
-    }
-    JournalDialog(
-        onDismissRequest = close,
-        title = { Text(when (form) {
-            "car" -> "Новое авто"
-            "km" -> "Текущий пробег"
-            else -> "Запись о работе"
-        }) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (form == "car") Field("Марка и модель", name) { name = it }
-                if (form == "service") {
-                    Field("Что сделали", name) { name = it }
-                    Field("Дата, дд.мм.гггг", date) { date = it }
-                }
-                Field("Пробег, км", km, true) { km = it }
-                if (form == "service") {
-                    Field("Заметка о состоянии", note) { note = it }
-                    Text("Следующее ТО", fontWeight = FontWeight.Bold)
-                    Text("Можно указать одно условие, оба или оставить поля пустыми.")
-                    Field("Дата, дд.мм.гггг", nextDate) { nextDate = it }
-                    Field("Показание одометра, км", nextKm, true) { nextKm = it }
-                }
-                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
-            }
-        },
-        confirmButton = {
-            Button(enabled = error == null, onClick = {
-                val value = requireNotNull(distance)
-                save(when (form) {
-                    "car" -> Car(name.trim(), value)
-                    "km" -> requireNotNull(car).copy(km = value)
-                    else -> requireNotNull(car).add(
-                        Service(name.trim(), requireNotNull(day), value, note.trim(), targetDay, targetKm), completing
-                    )
-                })
-            }) { Text("Сохранить") }
-        },
-        dismissButton = { TextButton(onClick = close) { Text("Отмена") } }
-    )
 }

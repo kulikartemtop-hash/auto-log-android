@@ -191,28 +191,19 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
 }
 
 @Composable
-fun JournalDialog(onDismissRequest: () -> Unit, title: @Composable () -> Unit,
-                  text: @Composable () -> Unit, confirmButton: @Composable () -> Unit,
-                  dismissButton: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = darkColorScheme(primary = mint, onPrimary = ink,
-        surface = ink, onSurface = Color.White, onSurfaceVariant = Color(0xFFD8EAE6),
-        outline = Color(0xFF91ACA9))) {
-        AlertDialog(onDismissRequest = onDismissRequest, containerColor = ink, titleContentColor = mint,
-            shape = RoundedCornerShape(24.dp), title = title, text = text,
-            confirmButton = confirmButton, dismissButton = dismissButton)
-    }
-}
-
-@Composable
-fun UpdateStatus(u: Updates) {
+fun UpdateStatus(u: Updates, allowDialog: Boolean) {
     val context = LocalContext.current
     val progress = if (u.stage == Stage.LOAD) " · " + u.percent + "%" else ""
-    TextButton(onClick = { u.visible = true }) {
-        Text("v" + BuildConfig.VERSION_NAME + "  ·  " + u.message + progress)
+    IconButton(onClick = { u.visible = true }) {
+        BadgedBox(badge = {
+            if (u.stage == Stage.LOAD) Badge(containerColor = Gold, contentColor = Night) { Text(progress.drop(3)) }
+            else if (u.stage in listOf(Stage.FOUND, Stage.READY, Stage.SUCCESS)) Badge(containerColor = Gold)
+        }) { Glyph(R.drawable.i_update, "Обновления. " + u.message + progress, Muted) }
     }
-    if (u.visible) JournalDialog(
+    if (u.visible && allowDialog) AlertDialog(
+        containerColor = Slate, shape = Corners, icon = { Tile(R.drawable.i_update) },
         onDismissRequest = { u.visible = false },
-        title = { Text("Обновление приложения") },
+        title = { Title("Обновление") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("Текущая версия " + BuildConfig.VERSION_NAME)
