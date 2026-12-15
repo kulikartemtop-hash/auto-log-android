@@ -81,7 +81,9 @@ private fun Context.storePhoto(index: Int, uri: Uri) {
         if (uri != null && selectedIndex != null) scope.launch {
             busy = true
             try {
-                withContext(Dispatchers.IO) { context.storePhoto(selectedIndex, uri) }
+                withContext(Dispatchers.IO) {
+                    synchronized(GarageFileLock) { context.storePhoto(selectedIndex, uri) }
+                }
                 revision++
             } catch (e: CancellationException) {
                 throw e
@@ -107,9 +109,13 @@ private fun Context.storePhoto(index: Int, uri: Uri) {
                     picker.launch("image/*")
                 })
                 if (cover != null) DropdownMenuItem(text = { Text("Вернуть обложку") }, onClick = {
-                    context.photo(index).delete()
-                    revision++
                     menu = false
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            synchronized(GarageFileLock) { context.photo(index).delete() }
+                        }
+                        revision++
+                    }
                 })
             }
         }
