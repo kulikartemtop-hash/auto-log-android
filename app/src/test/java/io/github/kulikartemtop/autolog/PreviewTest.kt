@@ -163,8 +163,59 @@ class PreviewTest {
         capture("form")
         ui.onNodeWithText("Сохранить").performClick()
         ui.onNodeWithText("План ТО").performClick()
-        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(5)
+        ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(94620.distance()))
         ui.onNodeWithText(94620.distance()).assertExists()
+    }
+
+    @Test fun realCostUsesRecordedMileageAndKeepsItsPlaceAfterEdit() {
+        val starting = Car("Audi A5", 84100,
+            listOf(Service("Сход-развал", today - 1, 84100, bill = Bill(30000))),
+            listOf(FuelFill(today - 1, 84100, 10_000, 63_000, true, DriveMode.CITY)))
+        var saved: Car? = null
+        ui.setContent { AutoTheme {
+            Journal(listOf(starting), null) { cars, _ -> saved = cars.single() }
+        } }
+        ui.onNodeWithText("Расходы").performClick()
+        ui.onNodeWithText("Цена километра").performScrollTo().performClick()
+        ui.onNodeWithText("Не хватает пробега").assertExists()
+        ui.onNodeWithText("Записать текущий пробег").performScrollTo().performClick()
+        ui.onNode(hasSetTextAction()).performTextReplacement("84200")
+        ui.onNodeWithText("Сохранить").performScrollTo().performClick()
+        ui.runOnIdle {
+            check(saved?.odometer == listOf(OdometerReading(today, 84200)))
+            check(saved?.fuel == starting.fuel && saved?.log == starting.log)
+        }
+        ui.onNodeWithText("6,30 ₽/км").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("9,30 ₽/км").performScrollTo().assertIsDisplayed()
+        capture("cost-per-km")
+        ui.onNodeWithContentDescription("Назад").performScrollTo().performClick()
+        ui.onNodeWithText("Расходы").assertIsSelected()
+    }
+
+    @Test @Config(qualifiers = "ru-rRU-w320dp-h640dp-xhdpi")
+    fun planFlowWorksOnCompactPhoneAndDoesNotBookAnEstimateAsSpend() {
+        val starting = Car("Audi A5", 84000)
+        var saved: Car? = null
+        ui.setContent { AutoTheme {
+            Journal(listOf(starting), null) { cars, _ -> saved = cars.single() }
+        } }
+        ui.onNodeWithText("План ТО").performClick()
+        ui.onNodeWithText("План на 90 дней").performScrollTo().performClick()
+        ui.onNodeWithText("Добавить событие").performScrollTo().performClick()
+        ui.onNodeWithText("Оценка, ₽").performScrollTo().performTextInput("4200,50")
+        ui.onNodeWithText("Сохранить").performClick()
+        ui.runOnIdle {
+            check(saved?.plans?.single()?.estimate == 420050L)
+            check(saved?.log.isNullOrEmpty() && saved?.fuel.isNullOrEmpty())
+        }
+        ui.onNodeWithText(420050L.rubles()).performScrollTo().assertIsDisplayed()
+        capture("plan-90")
+        ui.onNodeWithText("Отметить выполненным").performScrollTo().performClick()
+        ui.onNodeWithText("Нет оценок").performScrollTo().assertIsDisplayed()
+        ui.onNodeWithText("Выполненные (1)").performScrollTo().performClick()
+        ui.onNodeWithText("Вернуть в план").performScrollTo().performClick()
+        ui.onNodeWithText(420050L.rubles()).performScrollTo().assertIsDisplayed()
+        ui.runOnIdle { check(saved?.plans?.single()?.done == false) }
     }
 
     @Test @Config(qualifiers = "ru-rRU-w320dp-h640dp-xhdpi")

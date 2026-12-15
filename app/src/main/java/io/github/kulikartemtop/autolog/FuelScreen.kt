@@ -140,7 +140,7 @@ internal fun FuelEditor(car: Car, index: Int?, today: LocalDate, close: () -> Un
     val error = when {
         day > today.toEpochDay() -> "Дата заправки не может быть в будущем."
         distance == null || distance < 0 -> "Введи пробег целым числом."
-        !car.validFuelOdometer(day, distance, index) -> "Пробег противоречит другой заправке или записи ТО. Проверь дату и одометр."
+        !car.validFuelOdometer(day, distance, index) -> "Пробег противоречит сохранённому показанию. Проверь дату и одометр."
         volume == null -> "Введи объём топлива от 0,001 до 2 000 л."
         price == null -> "Введи общую стоимость заправки больше 0 ₽."
         mode == null -> "Выбери режим езды."
