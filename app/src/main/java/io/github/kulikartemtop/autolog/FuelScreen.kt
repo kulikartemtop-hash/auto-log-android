@@ -123,7 +123,7 @@ internal fun FuelRow(fill: FuelFill, interval: FuelInterval?, previousDistance: 
 }
 
 @Composable
-internal fun FuelEditor(car: Car, index: Int?, today: LocalDate, close: () -> Unit, save: (Car) -> Unit) {
+internal fun FuelEditor(car: Car, index: Int?, today: LocalDate, close: () -> Unit, save: (Car, Long?) -> Unit) {
     val existing = index?.let { car.fuel.getOrNull(it) }
     if (index != null && existing == null) return
     var day by rememberSaveable { mutableLongStateOf(existing?.day ?: today.toEpochDay()) }
@@ -140,7 +140,7 @@ internal fun FuelEditor(car: Car, index: Int?, today: LocalDate, close: () -> Un
     val error = when {
         day > today.toEpochDay() -> "Дата заправки не может быть в будущем."
         distance == null || distance < 0 -> "Введи пробег целым числом."
-        !car.validFuelOdometer(day, distance, index) -> "Пробег не совпадает с хронологией заправок. Проверь дату и одометр."
+        !car.validFuelOdometer(day, distance, index) -> "Пробег противоречит другой заправке или записи ТО. Проверь дату и одометр."
         volume == null -> "Введи объём топлива от 0,001 до 2 000 л."
         price == null -> "Введи общую стоимость заправки больше 0 ₽."
         mode == null -> "Выбери режим езды."
@@ -176,7 +176,7 @@ internal fun FuelEditor(car: Car, index: Int?, today: LocalDate, close: () -> Un
             attempted = true
             val chosen = mode
             if (error == null && distance != null && volume != null && price != null && chosen != null) {
-                save(car.putFuel(FuelFill(day, distance, volume, price, full, chosen), index))
+                save(car.putFuel(FuelFill(day, distance, volume, price, full, chosen), index), day)
             }
         }
         if (existing != null) OutlinedButton({ remove = true }, Modifier.fillMaxWidth(), border = BorderStroke(1.dp, Line)) {
@@ -187,7 +187,7 @@ internal fun FuelEditor(car: Car, index: Int?, today: LocalDate, close: () -> Un
         onDismissRequest = { remove = false },
         title = { Text("Удалить заправку?") },
         text = { Text("Расходы и средний расход пересчитаются. Пробег автомобиля не изменится.") },
-        confirmButton = { TextButton({ save(car.copy(fuel = car.fuel.filterIndexed { i, _ -> i != index })) }) {
+        confirmButton = { TextButton({ save(car.copy(fuel = car.fuel.filterIndexed { i, _ -> i != index }), null) }) {
             Text("Удалить", color = Rose)
         } },
         dismissButton = { TextButton({ remove = false }) { Text("Отмена") } }

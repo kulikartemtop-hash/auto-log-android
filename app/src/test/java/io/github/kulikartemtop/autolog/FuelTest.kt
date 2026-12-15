@@ -75,6 +75,50 @@ class FuelTest {
         assertEquals(501, car.putFuel(fill(2, 501, 20), 1).km)
     }
 
+    @Test fun aSecondReceiptAtTheSameStopDoesNotInventMixedDriving() {
+        val fills = listOf(fill(8, 1000, 40), fill(0, 1500, 20, DriveMode.HIGHWAY, full = false),
+            fill(0, 1500, 10, DriveMode.CITY))
+        val interval = fills.fuelIntervals().single()
+        assertEquals(DriveMode.HIGHWAY, interval.mode)
+        assertEquals(30_000L, interval.milliliters)
+    }
+
+    @Test fun sameStopReceiptEnteredAfterFullTankIsStillCounted() {
+        val fills = listOf(fill(8, 1000, 40), fill(0, 1500, 20, DriveMode.HIGHWAY),
+            fill(0, 1500, 10, DriveMode.CITY, full = false))
+        val summary = fills.fuelSummary(Period.ALL, date)
+        assertEquals(3, summary.fills.size)
+        assertEquals(6.0, summary.rate(DriveMode.HIGHWAY)!!.per100, 0.000001)
+    }
+
+    @Test fun aBackdatedFuelEntryCannotContradictAServiceOdometer() {
+        val car = Car("Audi", 1200, listOf(Service("ТО", date.minusDays(2).toEpochDay(), 1100)))
+        assertFalse(car.validFuelOdometer(date.toEpochDay(), 1000, null))
+        assertFalse(car.validFuelOdometer(date.minusDays(3).toEpochDay(), 1150, null))
+        assertTrue(car.validFuelOdometer(date.minusDays(2).toEpochDay(), 1050, null))
+    }
+
+    @Test fun aBackdatedServiceCannotContradictFuelOdometer() {
+        val car = Car("Audi", 1000).putFuel(fill(2, 1000, 40))
+        assertFalse(car.validServiceOdometer(date.toEpochDay(), 950))
+        assertFalse(car.validServiceOdometer(date.minusDays(3).toEpochDay(), 1050))
+        assertTrue(car.validServiceOdometer(date.minusDays(3).toEpochDay(), 950))
+    }
+
+    @Test fun editingOnlyCostDoesNotForceFixingLegacyOdometer() {
+        val old = fill(0, 950, 30)
+        val car = Car("Audi", 1000, listOf(Service("ТО", date.minusDays(1).toEpochDay(), 1000)), listOf(old))
+        assertEquals(123_400L, car.putFuel(old.copy(cost = 123_400), 0).fuel.single().cost)
+    }
+
+    @Test fun savingFuelKeepsSelectedPeriodAndRevealsBackdatedEntry() {
+        val past = date.minusMonths(1)
+        assertNull(Period.WEEK.anchorAfterFuelSave(date, date.minusDays(1).toEpochDay(), date))
+        assertEquals(past.toEpochDay(), Period.MONTH.anchorAfterFuelSave(date, past.toEpochDay(), date))
+        assertEquals(past.toEpochDay(), Period.MONTH.anchorAfterFuelSave(past, null, date))
+        assertNull(Period.ALL.anchorAfterFuelSave(date, past.toEpochDay(), date))
+    }
+
     @Test fun acceptsDecimalLitersButRejectsZeroAndExcessPrecision() {
         assertEquals(40125, "40,125".fuelMilliliters())
         assertEquals(500, "0.5".fuelMilliliters())

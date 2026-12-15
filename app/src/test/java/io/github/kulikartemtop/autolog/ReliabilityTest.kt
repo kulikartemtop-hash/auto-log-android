@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReliabilityTest {
+    @Test fun updateCacheMustMatchBothDigestAndSize() {
+        val file = kotlin.io.path.createTempFile(suffix = ".apk").toFile()
+        try {
+            val digest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            file.writeText("abc")
+            assertTrue(apkMatchesRelease(file, 3, digest))
+            assertFalse(apkMatchesRelease(file, 4, digest))
+            file.writeText("abd")
+            assertFalse(apkMatchesRelease(file, 3, digest))
+            file.delete()
+            assertFalse(apkMatchesRelease(file, 3, digest))
+        } finally { file.delete() }
+    }
+
     @Test fun coverSamplingNeverStartsAtZeroAndUsesRoundedDimensions() {
         assertEquals(1, coverSampleSize(1200, 900))
         assertEquals(1, coverSampleSize(2048, 1024))

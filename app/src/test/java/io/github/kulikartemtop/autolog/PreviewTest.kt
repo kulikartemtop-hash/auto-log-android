@@ -116,6 +116,7 @@ class PreviewTest {
             Journal(listOf(paid.copy(fuel = listOf(first))), null) { cars, _ -> saved = cars.single() }
         } }
         ui.onNodeWithText("Топливо").performClick()
+        ui.onNodeWithText("День").performClick()
         ui.onNodeWithText("Добавить заправку").performClick()
         ui.onNodeWithText("Заправлено, л").performScrollTo().performTextInput("24,5")
         ui.onNodeWithText("Общая стоимость, ₽").performScrollTo().performTextInput("1470")
@@ -125,7 +126,8 @@ class PreviewTest {
         ui.runOnIdle {
             check(saved?.fuel?.last() == FuelFill(today, 84620, 24_500, 147_000, true, DriveMode.HIGHWAY))
         }
-        ui.onNodeWithText(387000L.rubles()).assertExists()
+        ui.onNodeWithText("День").assertIsSelected()
+        ui.onNodeWithText(147000L.rubles()).assertExists()
         ui.onAllNodesWithText("8,2 л/100 км").assertCountEquals(2)
         capture("fuel")
     }
