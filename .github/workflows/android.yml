@@ -23,7 +23,7 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace --continue
       - name: Show test diagnostics
         if: failure()
-        run: head -c 5000 app/build/test-results/testDebugUnitTest/*PreviewTest.xml || true
+        run: head -c 14000 app/build/test-results/testDebugUnitTest/*PreviewTest.xml || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
