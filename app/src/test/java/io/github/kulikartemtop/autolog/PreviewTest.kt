@@ -50,6 +50,50 @@ class PreviewTest {
         Service("Шиномонтаж", today - 14, 84070)
     ))
 
+    private val oil = Bill(100000, listOf(Part("Моторное масло", 200000), Part("Масляный фильтр", 50000)))
+    private val paid = Car("Audi A5", 84620, listOf(
+        Service("Замена масла", today - 2, 84310, "Масло 5W-30", bill = oil),
+        Service("Замена фильтра", today - 1, 84470, bill = Bill(30000, listOf(Part("Салонный фильтр", 85000)))),
+        Service("Шиномонтаж", today, 84620, bill = Bill(240000))
+    ))
+
+    @Test fun expenseFlow() {
+        ui.setContent { AutoTheme { Journal(listOf(paid), null) { _, _ -> } } }
+        ui.onNodeWithText("Расходы").performClick()
+        ui.onNodeWithText(705000L.rubles()).assertExists()
+        capture("expenses")
+        ui.onNodeWithText("День").performClick()
+        ui.onNodeWithText("Позавчера").performClick()
+        check(ui.onAllNodesWithText(350000L.rubles()).fetchSemanticsNodes().isNotEmpty())
+        capture("day")
+        ui.onNodeWithText("Отчёт").performClick()
+        ui.onNodeWithText("Карточка · PNG").performClick()
+        capture("export")
+        ui.onNodeWithText("Закрыть").performClick()
+        ui.onNodeWithText("Гараж").performClick()
+        ui.onNodeWithText("Новая запись").performClick()
+        ui.onNodeWithText("Масло").performClick()
+        ui.onNodeWithText("В прошлый раз").assertExists()
+        capture("hint")
+        ui.onNodeWithText("Перенести в запись").performClick()
+        ui.onNodeWithText("Стоимость работы").performScrollTo()
+        ui.onNodeWithText("2000").assertExists()
+        ui.onNodeWithText("Сохранить").performScrollTo().performClick()
+        ui.onNodeWithText("Расходы").performClick()
+        ui.onNodeWithText("Всё время").performClick()
+        ui.onNodeWithText(1055000L.rubles()).assertExists()
+    }
+
+    @Test fun files() {
+        val s = paid.statement(Period.ALL, LocalDate.now())
+        val dir = File("build/previews").apply { mkdirs() }
+        File(dir,"sample.xlsx").outputStream().use { s.writeExcel(it) }
+        val picture = ImageReport(s)
+        check(picture.count == 1)
+        File(dir,"report.png").outputStream().use { picture.write(0, it) }
+        check(ImageReport(s.copy(entries = List(25) { s.entries.last() })).count > 1)
+    }
+
     @Test fun overview() {
         ui.setContent { AutoTheme { Journal(listOf(car), null) { _, _ -> } } }
         capture("garage")

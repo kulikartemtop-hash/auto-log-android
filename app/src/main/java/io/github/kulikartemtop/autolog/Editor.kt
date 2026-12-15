@@ -31,7 +31,7 @@ import androidx.compose.animation.AnimatedVisibility
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun DayField(label: String, day: Long?, initial: Long, optional: Boolean = false, change: (Long?) -> Unit) {
+@Composable fun DayField(label: String, day: Long?, initial: Long, optional: Boolean = false, change: (Long?) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth().clip(Small).border(1.dp, MaterialTheme.colorScheme.outline, Small)
         .clickable { open = true }.heightIn(min = 56.dp).padding(horizontal = 14.dp),
@@ -66,10 +66,16 @@ import androidx.compose.animation.AnimatedVisibility
     var nextKm by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf(false) }
+    val draft = rememberDraft()
+    var showBill by rememberSaveable { mutableStateOf(false) }
     val distance = km.trim().toIntOrNull()
     val targetKm = if (plan) nextKm.trim().toIntOrNull() else null
     val targetDay = if (plan) nextDay else null
+    val last = remember(name, day, distance, car) {
+        if (form == "service") car?.lastBill(name, day, distance) else null
+    }
     val error = when {
+        draft.invalid -> "Проверь суммы в разделе расходов"
         form == "car" && name.isBlank() -> "Введи марку и модель"
         form == "service" && name.isBlank() -> "Укажи, что сделали"
         distance == null || distance < 0 -> "Укажи пробег целым числом от нуля"
@@ -108,10 +114,30 @@ import androidx.compose.animation.AnimatedVisibility
                     }
                 }
             }
+            if (last != null) LastReceipt(last, draft) {
+                draft.fill(last.bill)
+                showBill = true
+            }
             DayField("Дата работы", day, day) { if (it != null) day = it }
         }
         Input("Пробег, км", km, R.drawable.i_speed, numeric = true) { km = it }
         if (form == "service") {
+            Row(Modifier.fillMaxWidth().clip(Small).background(Gold.copy(.08f)).clickable { showBill = !showBill }
+                .padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Glyph(R.drawable.i_wallet, color = Gold)
+                Column(Modifier.weight(1f)) {
+                    Title("Работа и запчасти", 17)
+                    val bill = draft.bill()
+                    Detail(when {
+                        draft.invalid -> "Проверь суммы"
+                        bill.hasPrice -> bill.total.rubles()
+                        bill.parts.isNotEmpty() -> "Без цены"
+                        else -> "Добавить расходы"
+                    }, Gold)
+                }
+                Glyph(if (showBill) R.drawable.i_down else R.drawable.i_next, color = Gold)
+            }
+            if (showBill) BillFields(draft)
             Input("Заметка о работе", note, R.drawable.i_note, multi = true) { note = it }
             HorizontalDivider(color = Line)
             Row(Modifier.fillMaxWidth().toggleable(plan) { plan = it },
@@ -136,7 +162,7 @@ import androidx.compose.animation.AnimatedVisibility
             if (error == null && distance != null) save(when (form) {
                 "car" -> Car(name.trim(), distance)
                 "km" -> requireNotNull(car).copy(km = distance)
-                else -> requireNotNull(car).add(Service(name.trim(), day, distance, note.trim(), targetDay, targetKm), completing)
+                else -> requireNotNull(car).add(Service(name.trim(), day, distance, note.trim(), targetDay, targetKm, bill = draft.bill()), completing)
             })
         }
     }

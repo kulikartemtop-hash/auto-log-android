@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val sections = listOf("Гараж" to R.drawable.i_garage, "План ТО" to R.drawable.i_plan, "Журнал" to R.drawable.i_journal)
+private val sections = listOf("Гараж" to R.drawable.i_garage, "План ТО" to R.drawable.i_plan, "Журнал" to R.drawable.i_journal, "Расходы" to R.drawable.i_wallet)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,6 +75,10 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
     }
     val car = cars.getOrNull(selected)
     val scroll = rememberLazyListState()
+    var period by rememberSaveable(selected) { mutableStateOf(Period.ALL) }
+    var anchor by rememberSaveable(selected) { mutableStateOf<Long?>(null) }
+    val chosen = anchor?.let { LocalDate.ofEpochDay(it) } ?: today
+    val statement = remember(car, period, chosen) { car?.statement(period, chosen) }
     fun close() { form = ""; completing = null }
     fun home() {
         tab = 0
@@ -103,7 +107,7 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
     val upcoming = remember(car, today) { car?.upcoming(today).orEmpty() }
     val history = remember(car, search) {
         car?.log.orEmpty().asReversed().filter {
-            it.title.contains(search.trim(), true) || it.note.contains(search.trim(), true)
+            it.title.contains(search.trim(), true) || it.note.contains(search.trim(), true) || it.bill.parts.any { part -> part.name.contains(search.trim(), true) }
         }.sortedByDescending { it.day }
     }
     Box(Modifier.fillMaxSize().background(Night).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
@@ -174,7 +178,33 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                         }
                     }
                     if (tab == 0) item { Action("Новая запись", R.drawable.i_plus) { form = "service" } }
-                    if (tab != 2) {
+                    if (tab == 3 && statement != null) {
+                        item {
+                            ExpenseHeader(statement, period, chosen, today,
+                                select = { range, date ->
+                                    period = range
+                                    anchor = if (date == today) null else date.toEpochDay()
+                                })
+                        }
+                        if (statement.entries.isEmpty()) item {
+                            Hint(R.drawable.i_wallet, "Нет записей за этот период", "Выбери другую дату или добавь работу в журнал.")
+                        }
+                        statement.entries.groupBy { it.day }.forEach { (day, entries) ->
+                            item {
+                                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Title(day.date(), 17, Modifier.weight(1f))
+                                    if (entries.any { it.bill.hasPrice }) Detail(entries.sumOf { it.bill.total }.rubles(), Gold)
+                                }
+                            }
+                            items(entries) { entry ->
+                                History(entry) {
+                                    completing = car.log.indexOfFirst { it === entry }
+                                    form = "bill"
+                                }
+                            }
+                        }
+                    }
+                    if (tab == 0 || tab == 1) {
                         item {
                             if (tab == 0) Section("Ближайшее ТО", upcoming.isNotEmpty()) { tab = 1 }
                             else AddSection("План ТО") { form = "service" }
@@ -186,14 +216,14 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                             Reminder(car.log[index], today, car.km) { completing = index; form = "service" }
                         }
                     }
-                    if (tab != 1) {
+                    if (tab == 0 || tab == 2) {
                         item {
                             if (tab == 0) Section("Последние работы", history.isNotEmpty()) { tab = 2 }
                             else AddSection("Журнал работ") { form = "service" }
                         }
                         if (tab == 2 && car.log.isNotEmpty()) item {
                             OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), shape = Small,
-                                placeholder = { Text("Поиск по работам и заметкам") }, singleLine = true,
+                                placeholder = { Text("Работа, запчасть или заметка") }, singleLine = true,
                                 leadingIcon = { Glyph(R.drawable.i_search) },
                                 trailingIcon = { if (search.isNotEmpty()) IconButton({ search = "" }) { Glyph(R.drawable.i_close, "Очистить") } })
                         }
@@ -201,7 +231,12 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                             if (search.isNotBlank()) Hint(R.drawable.i_search, "Ничего не найдено", "Попробуй другое название работы.")
                             else Hint(R.drawable.i_journal, "Пока нет записей", "Начни с последней замены масла или ремонта.")
                         }
-                        items(if (tab == 0) history.take(2) else history) { service -> History(service) }
+                        items(if (tab == 0) history.take(2) else history) { service ->
+                            History(service) {
+                                completing = car.log.indexOfFirst { it === service }
+                                form = "bill"
+                            }
+                        }
                     }
                 }
             }
@@ -227,6 +262,16 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                                 }
                             }
                             Action("Добавить автомобиль", R.drawable.i_plus) { form = "car" }
+                        }
+                    } else if (form == "bill" && car != null) {
+                        val index = requireNotNull(completing)
+                        val entry = car.log[index]
+                        EditBill(entry, { close() }) { bill ->
+                            val updated = car.copy(log = car.log.toMutableList().apply { set(index, entry.copy(bill = bill)) })
+                            cars = cars.toMutableList().apply { set(selected, updated) }
+                            save(cars, selected)
+                            close()
+                            scope.launch { snack.showSnackbar("Расходы сохранены") }
                         }
                     } else Editor(form, car, completing, today, { close() }, { update(it) })
                 }

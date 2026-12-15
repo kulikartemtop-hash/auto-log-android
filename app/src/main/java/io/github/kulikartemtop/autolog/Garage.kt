@@ -11,7 +11,8 @@ data class Service(
     val note: String = "",
     val nextDay: Long? = null,
     val nextKm: Int? = null,
-    val closed: Boolean = false
+    val closed: Boolean = false,
+    val bill: Bill = Bill()
 ) {
     init {
         require(title.isNotBlank() && km >= 0)

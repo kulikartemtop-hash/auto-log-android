@@ -57,12 +57,18 @@ import java.time.LocalDate
     }
 }
 
-@Composable fun History(entry: Service) {
+@Composable fun History(entry: Service, edit: () -> Unit) {
     Panel {
         Benefit(symbol(entry.title), entry.title, entry.day.date() + "  ·  " + entry.km.distance())
+        if (!entry.bill.isEmpty) Breakdown(entry.bill)
         if (entry.note.isNotBlank()) {
             HorizontalDivider(color = Line)
             Detail(entry.note, Paper)
+        }
+        TextButton(edit, contentPadding = PaddingValues(horizontal = 4.dp)) {
+            Glyph(if (entry.bill.isEmpty) R.drawable.i_plus else R.drawable.i_edit, size = 17)
+            Spacer(Modifier.width(6.dp))
+            Text(if (entry.bill.isEmpty) "Добавить расходы" else "Изменить расходы")
         }
     }
 }
