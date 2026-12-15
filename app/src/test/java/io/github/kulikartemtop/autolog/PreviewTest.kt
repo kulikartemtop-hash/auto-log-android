@@ -1,9 +1,11 @@
 package io.github.kulikartemtop.autolog
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
+import android.graphics.Canvas
+import android.view.inspector.WindowInspector
+import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import java.io.File
 import java.time.LocalDate
 import org.junit.Rule
@@ -17,12 +19,25 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "ru-rRU-w412dp-h892dp-xxhdpi")
 class PreviewTest {
-    @get:Rule val ui = createComposeRule()
+    @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
 
     private fun capture(name: String) {
         ui.waitForIdle()
-        val shot = ui.onAllNodes(isRoot()).apply { fetchSemanticsNodes() }.let { it[it.fetchSemanticsNodes().lastIndex] }
-            .captureToImage().asAndroidBitmap()
+        val shot = ui.runOnIdle {
+            val root = ui.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            root.draw(canvas)
+            WindowInspector.getGlobalWindowViews().filter { it !== root && it.isShown }.forEach { view ->
+                val xy = IntArray(2)
+                view.getLocationOnScreen(xy)
+                canvas.save()
+                canvas.translate(xy[0].toFloat(), xy[1].toFloat())
+                view.draw(canvas)
+                canvas.restore()
+            }
+            bitmap
+        }
         val dir = File("build/previews").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -39,7 +54,7 @@ class PreviewTest {
         ui.setContent { AutoTheme { Journal(listOf(car), null) { _, _ -> } } }
         capture("garage")
         ui.onNodeWithText("План ТО").performClick()
-        ui.onNodeWithText("В плане").assertExists()
+        ui.onNodeWithText("В плане").performScrollTo().assertExists()
         capture("plan")
         ui.onNodeWithText("Журнал").performClick()
         capture("journal")
