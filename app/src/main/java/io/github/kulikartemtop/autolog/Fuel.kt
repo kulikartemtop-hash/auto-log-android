@@ -45,24 +45,33 @@ internal fun List<FuelFill>.fuelIntervals(): List<FuelInterval> = buildList {
     var start: FuelFill? = null
     var ml = 0L
     var mode: DriveMode? = null
-    for (fill in chronological()) {
+    var previousKm: Int? = null
+
+    // Receipts with the same date and odometer belong to one stop. Only the
+    // first receipt describes the drive into that stop, not the extra receipts.
+    for (stop in chronological().groupBy { it.day to it.km }.values) {
+        val first = stop.first()
+        val end = stop.lastOrNull { it.full }
         val begin = start
         if (begin != null) {
-            ml += fill.milliliters
-            mode = when {
-                mode == null -> fill.mode
-                mode == fill.mode -> mode
-                else -> DriveMode.MIXED
+            ml += stop.sumOf { it.milliliters.toLong() }
+            if (previousKm != null && first.km > previousKm) {
+                mode = when {
+                    mode == null -> first.mode
+                    mode == first.mode -> mode
+                    else -> DriveMode.MIXED
+                }
             }
         }
-        if (fill.full) {
-            if (begin != null && fill.km > begin.km) {
-                add(FuelInterval(fill, fill.km - begin.km, ml, requireNotNull(mode)))
+        if (end != null) {
+            if (begin != null && end.km > begin.km && mode != null) {
+                add(FuelInterval(end, end.km - begin.km, ml, mode))
             }
-            start = fill
+            start = end
             ml = 0
             mode = null
         }
+        previousKm = first.km
     }
 }
 
@@ -109,14 +118,34 @@ internal fun List<FuelFill>.fuelForecast(today: LocalDate): FuelForecast? {
     return FuelForecast(days, recent.sumOf { it.cost }.toDouble() / days)
 }
 
-internal fun Car.validFuelOdometer(day: Long, km: Int, replacing: Int?) =
-    km >= 0 && fuel.withIndex().all { (i, fill) ->
-        i == replacing || fill.day == day || if (fill.day < day) fill.km <= km else fill.km >= km
-    }
+private fun odometerFits(day: Long, km: Int, recordedDay: Long, recordedKm: Int) = when {
+    recordedDay < day -> recordedKm <= km
+    recordedDay > day -> recordedKm >= km
+    else -> true // No time of day is stored.
+}
+
+internal fun Car.validFuelOdometer(day: Long, km: Int, replacing: Int?): Boolean {
+    if (km < 0) return false
+    val current = replacing?.let(fuel::getOrNull)
+    // Let users correct the amount of an existing legacy receipt even if its
+    // date or odometer already disagrees with some old service history.
+    if (current?.day == day && current.km == km) return true
+    return fuel.withIndex().all { (i, fill) ->
+        i == replacing || odometerFits(day, km, fill.day, fill.km)
+    } && log.all { odometerFits(day, km, it.day, it.km) }
+}
+
+internal fun Car.validServiceOdometer(day: Long, km: Int) =
+    fuel.all { odometerFits(day, km, it.day, it.km) }
 
 internal fun Car.putFuel(fill: FuelFill, replacing: Int? = null): Car {
     require(validFuelOdometer(fill.day, fill.km, replacing))
     val updated = fuel.toMutableList()
     if (replacing == null) updated.add(fill) else updated[replacing] = fill
     return copy(km = maxOf(km, fill.km), fuel = updated)
+}
+
+internal fun Period.anchorAfterFuelSave(visible: LocalDate, savedDay: Long?, today: LocalDate): Long? {
+    val anchor = if (savedDay != null && !includes(visible, savedDay)) LocalDate.ofEpochDay(savedDay) else visible
+    return anchor.toEpochDay().takeUnless { this == Period.ALL || anchor == today }
 }

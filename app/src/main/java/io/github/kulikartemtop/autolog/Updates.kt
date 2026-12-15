@@ -20,7 +20,6 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.io.File
 import java.net.URL
-import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
 private const val repo = "kulikartemtop-hash/auto-log-android"
@@ -97,8 +96,15 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
                 require(size in 1L..200_000_000L)
                 hash = apk.getString("digest")
                 require(hash.matches(Regex("sha256:[a-f0-9]{64}")))
-                stage = Stage.FOUND
-                message = "Доступно обновление $tag · " + "%.1f МБ".format(size / 1048576.0)
+                // Android may kill the Activity process in Settings or while
+                // the installer is open. Reuse an existing file only after
+                // fully checking it against the current release again.
+                val cached = withContext(Dispatchers.IO) {
+                    file.isFile && runCatching { verify(file) }.isSuccess
+                }
+                stage = if (cached) Stage.READY else Stage.FOUND
+                message = if (cached) "Версия $tag готова к установке"
+                    else "Доступно обновление $tag · " + "%.1f МБ".format(size / 1048576.0)
                 visible = true
             } catch (e: CancellationException) {
                 throw e
@@ -111,27 +117,19 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
 
     @Suppress("DEPRECATION")
     private fun verify(apk: File) {
+        require(apkMatchesRelease(apk, size, hash))
         val pm = app.packageManager
         val current = pm.getPackageInfo(app.packageName, PackageManager.GET_SIGNATURES)
         val next = requireNotNull(pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES))
         require(next.packageName == app.packageName && next.versionCode > current.versionCode)
         require(next.versionName == tag.removePrefix("v"))
         require(!current.signatures.isNullOrEmpty() && current.signatures.contentEquals(next.signatures))
-        val digest = MessageDigest.getInstance("SHA-256")
-        apk.inputStream().use { input ->
-            val buf = ByteArray(65536)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                digest.update(buf, 0, n)
-            }
-        }
-        require("sha256:" + digest.digest().joinToString("") { "%02x".format(it) } == hash)
+
     }
 
     fun download() {
         if (stage != Stage.FOUND) return
-        val partial = File(file.parentFile, "$asset.part")
+        val partial = File(file.parentFile, "pending-$asset")
         stage = Stage.LOAD
         message = "Скачиваем $tag"
         percent = 0

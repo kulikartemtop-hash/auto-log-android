@@ -309,12 +309,11 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                             Action("Добавить автомобиль", R.drawable.i_plus) { form = "car" }
                         }
                     } else if (form == "fuel" && car != null) {
-                        FuelEditor(car, editingFuel, today, { close() }) { next ->
+                        FuelEditor(car, editingFuel, today, { close() }) { next, savedDay ->
                             cars = cars.toMutableList().apply { set(selected, next) }
                             save(cars, selected)
                             tab = 4
-                            fuelPeriod = Period.ALL
-                            fuelAnchor = null
+                            fuelAnchor = fuelPeriod.anchorAfterFuelSave(fuelDay, savedDay, today)
                             close()
                             scope.launch {
                                 scroll.scrollToItem(0)
