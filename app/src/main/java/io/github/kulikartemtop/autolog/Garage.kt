@@ -20,6 +20,8 @@ data class Service(
         require(nextDay == null || nextDay > day)
     }
 
+    fun canBeCompletedAt(onDay: Long, odometer: Int): Boolean = !closed && (nextDay != null || nextKm != null) && onDay >= day && odometer >= km
+
     fun status(today: LocalDate, odometer: Int): Status {
         if (closed || nextDay == null && nextKm == null) return Status.NONE
         val days = nextDay?.minus(today.toEpochDay()) ?: Long.MAX_VALUE
@@ -41,7 +43,7 @@ data class Car(val name: String, val km: Int, val log: List<Service> = emptyList
     }
 
     fun add(entry: Service, completes: Int? = null): Car {
-        require(completes == null || completes in log.indices)
+        require(completes == null || log.getOrNull(completes)?.canBeCompletedAt(entry.day, entry.km) == true)
         val history = log.mapIndexed { i, item ->
             if (i == completes) item.copy(closed = true) else item
         }

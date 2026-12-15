@@ -81,7 +81,7 @@ import androidx.compose.animation.AnimatedVisibility
         distance == null || distance < 0 -> "Укажи пробег целым числом от нуля"
         form == "km" && distance < requireNotNull(car).km -> "Пробег меньше текущего"
         day > today.toEpochDay() -> "Дата работы не может быть в будущем"
-        previous != null && (previous.km > distance || previous.day > day) -> "Проверь дату и пробег предыдущей работы"
+        completing != null && previous?.canBeCompletedAt(day, distance) != true -> "Напоминание уже закрыто или дата и пробег раньше исходной работы"
         targetDay != null && targetDay <= day -> "Следующая дата должна быть позже даты работы"
         plan && nextKm.isNotBlank() && (targetKm == null || targetKm <= distance) -> "Показание одометра должно быть больше пробега при обслуживании"
         plan && targetDay == null && targetKm == null -> "Выбери дату или укажи пробег для напоминания"

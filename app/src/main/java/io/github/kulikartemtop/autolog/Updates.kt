@@ -45,20 +45,22 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
 
     fun resume() {
         val pending = prefs.getString("pending", null)
-        if (pending != null) {
+        if (pending == BuildConfig.VERSION_NAME) {
             prefs.edit().remove("pending").apply()
-            visible = true
-            if (pending == BuildConfig.VERSION_NAME) {
-                stage = Stage.SUCCESS
-                message = "Установлена версия $pending"
-                file.delete()
-            } else {
-                stage = if (file.exists() && started) Stage.READY else Stage.ERROR
-                message = "Установка не завершена. Можно повторить."
-            }
             started = true
+            visible = true
+            stage = Stage.SUCCESS
+            message = "Установлена версия $pending"
+            file.delete()
+            return
+        }
+        // Android can resume this Activity before package installation is finished.
+        // Keep the marker until the new APK actually starts.
+        if (stage == Stage.INSTALL) {
+            stage = if (file.isFile) Stage.READY else Stage.ERROR
+            message = "Android ещё не подтвердил установку. Если окно закрыто, попробуй снова."
         } else if (stage == Stage.SETTINGS) {
-            stage = Stage.READY
+            stage = if (file.isFile) Stage.READY else Stage.ERROR
             message = if (app.packageManager.canRequestPackageInstalls()) "Можно установить $tag"
                 else "Для установки нужно разрешение Android"
         } else if (!started) checkLatest()
@@ -71,6 +73,7 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun checkLatest() {
+        if (started && stage in setOf(Stage.CHECK, Stage.LOAD, Stage.VERIFY, Stage.INSTALL)) return
         started = true
         stage = Stage.CHECK
         message = "Проверяем обновления…"
@@ -97,6 +100,8 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
                 stage = Stage.FOUND
                 message = "Доступно обновление $tag · " + "%.1f МБ".format(size / 1048576.0)
                 visible = true
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 stage = Stage.ERROR
                 message = "Не удалось проверить обновления. Попробуй позже."
@@ -105,15 +110,15 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
     }
 
     @Suppress("DEPRECATION")
-    private fun verify() {
+    private fun verify(apk: File) {
         val pm = app.packageManager
         val current = pm.getPackageInfo(app.packageName, PackageManager.GET_SIGNATURES)
-        val next = requireNotNull(pm.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNATURES))
+        val next = requireNotNull(pm.getPackageArchiveInfo(apk.absolutePath, PackageManager.GET_SIGNATURES))
         require(next.packageName == app.packageName && next.versionCode > current.versionCode)
         require(next.versionName == tag.removePrefix("v"))
         require(!current.signatures.isNullOrEmpty() && current.signatures.contentEquals(next.signatures))
         val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
+        apk.inputStream().use { input ->
             val buf = ByteArray(65536)
             while (true) {
                 val n = input.read(buf)
@@ -125,6 +130,8 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun download() {
+        if (stage != Stage.FOUND) return
+        val partial = File(file.parentFile, "$asset.part")
         stage = Stage.LOAD
         message = "Скачиваем $tag"
         percent = 0
@@ -135,7 +142,7 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
                     val c = connection("https://github.com/$repo/releases/download/$tag/$asset")
                     try {
                         c.inputStream.use { input ->
-                            file.outputStream().use { output ->
+                            partial.outputStream().use { output ->
                                 val buf = ByteArray(65536)
                                 var total = 0L
                                 while (true) {
@@ -154,11 +161,17 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
                 }
                 stage = Stage.VERIFY
                 message = "Проверяем файл и подпись…"
-                withContext(Dispatchers.IO) { verify() }
+                withContext(Dispatchers.IO) {
+                    verify(partial)
+                    java.nio.file.Files.move(partial.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                }
                 stage = Stage.READY
                 message = "Версия $tag готова к установке"
+            } catch (e: CancellationException) {
+                partial.delete()
+                throw e
             } catch (e: Exception) {
-                file.delete()
+                partial.delete()
                 message = if (stage == Stage.VERIFY) "Файл или подпись не прошли проверку."
                     else "Загрузка прервалась. Проверь интернет и свободное место."
                 stage = Stage.ERROR
@@ -167,6 +180,7 @@ class Updates(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun install(context: android.content.Context) {
+        if (stage != Stage.READY) return
         try {
             if (!app.packageManager.canRequestPackageInstalls()) {
                 stage = Stage.SETTINGS
