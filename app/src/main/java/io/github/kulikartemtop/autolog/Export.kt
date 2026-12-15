@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.*
 import java.time.LocalDate
 import android.content.ClipData
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -107,7 +106,7 @@ fun ExportButton(report: Statement) {
                     val send = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
                         type = mime
                         if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris.first())
-                        else putParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM, uris)
+                        else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
                         clipData = ClipData.newRawUri("Автожурнал", uris.first()).apply {
                             uris.drop(1).forEach { addItem(ClipData.Item(it)) }
                         }
