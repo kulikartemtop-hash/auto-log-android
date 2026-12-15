@@ -188,6 +188,8 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                         }
                         if (statement.entries.isEmpty()) item {
                             Hint(R.drawable.i_wallet, "Нет записей за этот период", "Выбери другую дату или добавь работу в журнал.")
+                            Spacer(Modifier.height(12.dp))
+                            Action("Новая запись", R.drawable.i_plus) { form = "service" }
                         }
                         statement.entries.groupBy { it.day }.forEach { (day, entries) ->
                             item {

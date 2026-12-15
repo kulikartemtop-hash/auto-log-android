@@ -84,6 +84,31 @@ class PreviewTest {
         ui.onNodeWithText(1055000L.rubles()).assertExists()
     }
 
+    @Test fun addPricesToExistingService() {
+        var edited: Service? = null
+        ui.setContent { AutoTheme {
+            Journal(listOf(Car("Audi A5", 84620, listOf(Service("Замена масла", today, 84620)))), null) { cars, _ ->
+                edited = cars.single().log.single()
+            }
+        } }
+        ui.onNodeWithText("Журнал").performClick()
+        ui.onNodeWithText("Добавить расходы").performClick()
+        ui.onAllNodes(hasSetTextAction()).apply {
+            val labor = fetchSemanticsNodes().lastIndex
+            get(labor).performTextInput("1000")
+            ui.onNodeWithText("Добавить запчасть").performClick()
+            get(labor + 1).performTextInput("Моторное масло")
+            get(labor + 2).performTextInput("2000")
+            ui.onNodeWithText("Добавить запчасть").performScrollTo().performClick()
+            get(labor + 3).performTextInput("Масляный фильтр")
+            get(labor + 4).performTextInput("500")
+        }
+        ui.onNodeWithText("Сохранить расходы").performScrollTo()
+        capture("prices")
+        ui.onNodeWithText("Сохранить расходы").performClick()
+        ui.runOnIdle { check(edited?.bill == oil) }
+    }
+
     @Test fun files() {
         val s = paid.statement(Period.ALL, LocalDate.now())
         val dir = File("build/previews").apply { mkdirs() }

@@ -25,7 +25,7 @@ import androidx.compose.ui.text.input.ImeAction
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Detail(label, mod = Modifier.weight(1f))
         Text(price, color = tint, textAlign = TextAlign.End, fontWeight = FontWeight.Medium,
-            fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false))
+            fontSize = 15.sp, modifier = Modifier.weight(1f))
     }
 }
 
