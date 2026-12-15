@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val sections = listOf("Гараж" to R.drawable.i_garage, "План ТО" to R.drawable.i_plan, "Журнал" to R.drawable.i_journal, "Расходы" to R.drawable.i_wallet)
+private val sections = listOf("Гараж" to R.drawable.i_garage, "План ТО" to R.drawable.i_plan, "Журнал" to R.drawable.i_journal, "Расходы" to R.drawable.i_wallet, "Топливо" to R.drawable.i_fuel)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -78,8 +78,27 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
     var period by rememberSaveable(selected) { mutableStateOf(Period.ALL) }
     var anchor by rememberSaveable(selected) { mutableStateOf<Long?>(null) }
     val chosen = anchor?.let { LocalDate.ofEpochDay(it) } ?: today
+    var fuelPeriod by rememberSaveable(selected) { mutableStateOf(Period.MONTH) }
+    var fuelAnchor by rememberSaveable(selected) { mutableStateOf<Long?>(null) }
+    var editingFuel by rememberSaveable { mutableStateOf<Int?>(null) }
+    val fuelDay = fuelAnchor?.let(LocalDate::ofEpochDay) ?: today
+    val summary = remember(car, fuelPeriod, fuelDay) { car?.fuel?.fuelSummary(fuelPeriod, fuelDay) }
+    val forecast = remember(car, today) { car?.fuel?.fuelForecast(today) }
+    val orderedFuel = remember(car) {
+        val fills = car?.fuel.orEmpty()
+        fills.indices.sortedWith(compareBy<Int> { fills[it].day }.thenBy { fills[it].km })
+    }
+    val intervalByFill = remember(car) {
+        java.util.IdentityHashMap<FuelFill, FuelInterval>().apply {
+            car?.fuel.orEmpty().fuelIntervals().forEach { put(it.end, it) }
+        }
+    }
+    val kmByIndex = remember(orderedFuel, car) {
+        val fills = car?.fuel.orEmpty()
+        orderedFuel.zipWithNext().associate { (prev, next) -> next to (fills[next].km - fills[prev].km) }
+    }
     val statement = remember(car, period, chosen) { car?.statement(period, chosen) }
-    fun close() { form = ""; completing = null }
+    fun close() { form = ""; completing = null; editingFuel = null }
     fun home() {
         tab = 0
         search = ""
@@ -177,9 +196,33 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                             }
                         }
                     }
-                    if (tab == 0) item { Action("Новая запись", R.drawable.i_plus) { form = "service" } }
+                    if (tab == 0) item {
+                        Action("Новая запись", R.drawable.i_plus) { form = "service" }
+                        TextButton({ editingFuel = null; form = "fuel" }) {
+                            Glyph(R.drawable.i_fuel, size = 18)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Добавить заправку")
+                        }
+                    }
+                    if (tab == 4 && summary != null) {
+                        item {
+                            FuelOverview(summary, forecast, fuelPeriod, fuelDay, today, select = { range, date ->
+                                fuelPeriod = range
+                                fuelAnchor = date.toEpochDay().takeUnless { date == today }
+                            }, add = { editingFuel = null; form = "fuel" })
+                        }
+                        if (summary.fills.isNotEmpty()) item { Title("История заправок", 21) }
+                        items(orderedFuel.asReversed().filter { fuelPeriod.includes(fuelDay, car.fuel[it].day) }, key = { "fuel-$it" }) { index ->
+                            val fill = car.fuel[index]
+                            FuelRow(fill, intervalByFill[fill], kmByIndex[index]) {
+                                editingFuel = index
+                                form = "fuel"
+                            }
+                        }
+                    }
                     if (tab == 3 && statement != null) {
                         item {
+                            TextButton({ tab = 4 }) { Text("Расходы на топливо →") }
                             ExpenseHeader(statement, period, chosen, today,
                                 select = { range, date ->
                                     period = range
@@ -264,6 +307,20 @@ fun Journal(initial: List<Car>, updates: Updates?, current: Int = 0, save: (List
                                 }
                             }
                             Action("Добавить автомобиль", R.drawable.i_plus) { form = "car" }
+                        }
+                    } else if (form == "fuel" && car != null) {
+                        FuelEditor(car, editingFuel, today, { close() }) { next ->
+                            cars = cars.toMutableList().apply { set(selected, next) }
+                            save(cars, selected)
+                            tab = 4
+                            fuelPeriod = Period.ALL
+                            fuelAnchor = null
+                            close()
+                            scope.launch {
+                                scroll.scrollToItem(0)
+                                snack.currentSnackbarData?.dismiss()
+                                snack.showSnackbar("Журнал заправок обновлён")
+                            }
                         }
                     } else if (form == "bill" && car != null) {
                         val index = requireNotNull(completing)

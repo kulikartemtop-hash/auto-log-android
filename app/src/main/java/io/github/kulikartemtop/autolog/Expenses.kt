@@ -22,7 +22,7 @@ import java.time.LocalDate
     var calendar by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Title("Расходы на авто", 22, Modifier.weight(1f))
+            Title("Работы и запчасти", 22, Modifier.weight(1f))
             if (s.entries.isNotEmpty()) ExportButton(s)
         }
         Row(Modifier.fillMaxWidth().background(Slate, Small).padding(4.dp)) {
@@ -78,7 +78,7 @@ import java.time.LocalDate
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable private fun ExpenseCalendar(day: LocalDate, today: LocalDate, close: () -> Unit, choose: (LocalDate) -> Unit) {
+@Composable internal fun ExpenseCalendar(day: LocalDate, today: LocalDate, close: () -> Unit, choose: (LocalDate) -> Unit) {
     val state = rememberDatePickerState(initialSelectedDateMillis = day.toEpochDay() * 86400000L)
     val selected = state.selectedDateMillis?.let { LocalDate.ofEpochDay(it / 86400000L) }
     DatePickerDialog(onDismissRequest = close, confirmButton = {

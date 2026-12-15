@@ -20,6 +20,8 @@ data class Service(
         require(nextDay == null || nextDay > day)
     }
 
+    fun canBeCompletedAt(onDay: Long, odometer: Int): Boolean = !closed && (nextDay != null || nextKm != null) && onDay >= day && odometer >= km
+
     fun status(today: LocalDate, odometer: Int): Status {
         if (closed || nextDay == null && nextKm == null) return Status.NONE
         val days = nextDay?.minus(today.toEpochDay()) ?: Long.MAX_VALUE
@@ -35,13 +37,14 @@ data class Service(
 enum class Status { DUE, SOON, PLANNED, NONE }
 
 @Serializable
-data class Car(val name: String, val km: Int, val log: List<Service> = emptyList()) {
+data class Car(val name: String, val km: Int, val log: List<Service> = emptyList(),
+               val fuel: List<FuelFill> = emptyList()) {
     init {
-        require(name.isNotBlank() && km >= 0 && log.all { it.km <= km })
+        require(name.isNotBlank() && km >= 0 && log.all { it.km <= km } && fuel.all { it.km <= km })
     }
 
     fun add(entry: Service, completes: Int? = null): Car {
-        require(completes == null || completes in log.indices)
+        require(completes == null || log.getOrNull(completes)?.canBeCompletedAt(entry.day, entry.km) == true)
         val history = log.mapIndexed { i, item ->
             if (i == completes) item.copy(closed = true) else item
         }
